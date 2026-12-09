@@ -419,6 +419,8 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
                 var serializedFaces: [[String: Any]] = []
                 for obs in observations {
+                    // 过滤低置信度误检（背景纹理/海报等）
+                    if obs.confidence < 0.7 { continue }
                     let box = obs.boundingBox
                     let left = box.origin.x * width
                     let bottom = (1.0 - box.origin.y) * height
