@@ -1,7 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
-import { handleProdEvent, type RevenueCatEvent } from "./revenuecat_prod.ts";
-import { handleTestEvent } from "./revenuecat_test.ts";
+import { handleRevenueCatEvent, type RevenueCatEvent } from "./revenuecat_handler.ts";
 
 interface RevenueCatWebhookPayload {
   api_version: string;
@@ -16,14 +15,14 @@ function isUuid(val?: string | null): val is string {
 /**
  * 路由判定：决定当前 Webhook 事件应交由测试服处理器还是正式服处理器处理
  *
- * 1. 直接读取客户端通过 Purchases.setAttributes 注入的 `$debug` 布尔标记（"true" -> 测试服，"false" -> 正式服），
+ * 1. 直接读取客户端通过 Purchases.setAttributes 注入的 `debug` 布尔标记（"true" -> common_test，"false" -> common），
  *    无需在客户端或 Webhook 路由层暴露或硬编码数据库 Schema 名称；
  * 2. 若事件本身不携带 subscriber_attributes（如部分 TRANSFER 迁移事件），则通过用户 UUID 反查其归属环境兜底。
  */
 async function isTestRoute(supabase: SupabaseClient, event: RevenueCatEvent): Promise<boolean> {
   const debugAttr = (
-    event.subscriber_attributes?.["$debug"]?.value ??
-    event.subscriber_attributes?.["debug"]?.value
+    event.subscriber_attributes?.["debug"]?.value ??
+    event.subscriber_attributes?.["$debug"]?.value
   )?.toLowerCase();
 
   if (debugAttr === "true") return true;
@@ -51,7 +50,7 @@ async function isTestRoute(supabase: SupabaseClient, event: RevenueCatEvent): Pr
 }
 
 /**
- * RevenueCat Webhook 统一入口（仅负责验签与环境路由分发，业务处理分别隔离在 prod / test 模块）
+ * RevenueCat Webhook 统一入口（仅负责验签与环境路由分发）
  */
 Deno.serve(async (req: Request) => {
   // 1. 仅接受 POST 请求
@@ -64,7 +63,9 @@ Deno.serve(async (req: Request) => {
 
   // 2. 鉴权校验：支持 Authorization Bearer Token 或自定义 X-RevenueCat-Webhook-Secret 头
   const webhookSecret = Deno.env.get("REVENUECAT_WEBHOOK_SECRET");
-  if (webhookSecret) {
+  if (!webhookSecret) {
+    console.warn("[Webhook] REVENUECAT_WEBHOOK_SECRET is not configured!");
+  } else {
     const authHeader = req.headers.get("Authorization") || "";
     const customHeader = req.headers.get("X-RevenueCat-Webhook-Secret") || "";
     const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : authHeader.trim();
@@ -112,15 +113,12 @@ Deno.serve(async (req: Request) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
 
-  // 5. 按环境隔离分发至正式处理器或测试处理器
+  // 5. 按环境隔离分发（Release -> common，Debug -> common_test）
   try {
     const useTest = await isTestRoute(supabase, event);
-    console.info(`[Webhook] Routing ${event.type} (id: ${event.id}) -> ${useTest ? "common_test" : "common"}`);
-
-    if (useTest) {
-      return await handleTestEvent(supabase, event);
-    }
-    return await handleProdEvent(supabase, event);
+    const schema = useTest ? "common_test" : "common";
+    console.info(`[Webhook] Routing ${event.type} (id: ${event.id}) -> ${schema}`);
+    return await handleRevenueCatEvent(supabase, schema, event);
   } catch (error: unknown) {
     const errMsg = error instanceof Error ? error.message : String(error);
     console.error(`[Webhook] Error for event ${event.id}:`, errMsg);
