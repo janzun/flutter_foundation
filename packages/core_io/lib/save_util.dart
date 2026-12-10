@@ -1,8 +1,8 @@
-import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:gal/gal.dart';
 import 'models/io_result.dart';
+import 'src/io_file_bridge.dart';
 
 /// 系统文件与媒体保存导出工具门面类。
 ///
@@ -57,7 +57,7 @@ class SaveUtil {
     String? albumName,
   }) async {
     try {
-      if (!kIsWeb && !await File(filePath).exists()) {
+      if (!kIsWeb && !await ioFileExists(filePath)) {
         return IOResult.failure(
           errorMessage: 'Source image file does not exist: $filePath',
           errorType: IOErrorType.fileNotFound,
@@ -88,7 +88,7 @@ class SaveUtil {
     String? albumName,
   }) async {
     try {
-      if (!kIsWeb && !await File(filePath).exists()) {
+      if (!kIsWeb && !await ioFileExists(filePath)) {
         return IOResult.failure(
           errorMessage: 'Source video file does not exist: $filePath',
           errorType: IOErrorType.fileNotFound,
@@ -126,13 +126,20 @@ class SaveUtil {
     required String fileName,
   }) async {
     try {
-      final savedPath = await FilePicker.platform.saveFile(
+      final savedUri = await FilePicker.saveFile(
         dialogTitle: 'Save File',
         fileName: fileName,
         bytes: bytes,
       );
 
-      if (savedPath == null || savedPath.isEmpty) {
+      if (savedUri == null) {
+        return const IOResult.cancelled();
+      }
+
+      final savedPath = savedUri.scheme == 'file'
+          ? savedUri.toFilePath()
+          : savedUri.toString();
+      if (savedPath.isEmpty) {
         return const IOResult.cancelled();
       }
 
@@ -156,8 +163,7 @@ class SaveUtil {
     String? fileName,
   }) async {
     try {
-      final sourceFile = File(sourceFilePath);
-      if (!await sourceFile.exists()) {
+      if (kIsWeb || !await ioFileExists(sourceFilePath)) {
         return IOResult.failure(
           errorMessage: 'Source file does not exist: $sourceFilePath',
           errorType: IOErrorType.fileNotFound,
@@ -165,15 +171,22 @@ class SaveUtil {
       }
 
       final resolvedName = fileName ?? _extractFileName(sourceFilePath);
-      final bytes = await sourceFile.readAsBytes();
+      final bytes = await ioReadFileBytes(sourceFilePath);
 
-      final savedPath = await FilePicker.platform.saveFile(
+      final savedUri = await FilePicker.saveFile(
         dialogTitle: 'Save File',
         fileName: resolvedName,
         bytes: bytes,
       );
 
-      if (savedPath == null || savedPath.isEmpty) {
+      if (savedUri == null) {
+        return const IOResult.cancelled();
+      }
+
+      final savedPath = savedUri.scheme == 'file'
+          ? savedUri.toFilePath()
+          : savedUri.toString();
+      if (savedPath.isEmpty) {
         return const IOResult.cancelled();
       }
 
@@ -200,7 +213,7 @@ class SaveUtil {
   }
 
   static IOResult<T> _handleGalException<T>(GalException e) {
-    if (e.type == GalExceptionType.accessDenied) {
+    if (e.type == GalExceptionType.permissionDenied) {
       return IOResult.failure(
         errorMessage: 'Photo gallery access was denied by user.',
         errorType: IOErrorType.permissionDenied,

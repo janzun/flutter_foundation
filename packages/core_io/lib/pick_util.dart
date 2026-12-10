@@ -290,8 +290,14 @@ class PickUtil {
   /// 仅桌面端（macOS/Windows/Linux）和 Android 支持；Web 端和 iOS 由于沙盒限制不支持，将返回 null。
   static Future<IOResult<String>> pickDirectory() async {
     try {
-      final selectedDirectory = await FilePicker.platform.getDirectoryPath();
-      if (selectedDirectory == null || selectedDirectory.isEmpty) {
+      final selectedUri = await FilePicker.pickDirectory();
+      if (selectedUri == null) {
+        return const IOResult.cancelled();
+      }
+      final selectedDirectory = selectedUri.scheme == 'file'
+          ? selectedUri.toFilePath()
+          : selectedUri.toString();
+      if (selectedDirectory.isEmpty) {
         return const IOResult.cancelled();
       }
       return IOResult.success(selectedDirectory);
@@ -339,42 +345,46 @@ class PickUtil {
           ?.map((e) => e.replaceAll('.', '').toLowerCase())
           .toList();
 
-      final result = await FilePicker.platform.pickFiles(
-        type: type,
-        allowedExtensions: normalizedExtensions,
-        allowMultiple: allowMultiple,
-        // Web 必须带数据；原生端不强行全量读内存 bytes，采用路径惰性读取
-        withData: true,
-      );
+      final List<PlatformFile> pickedFiles;
+      if (allowMultiple) {
+        pickedFiles = await FilePicker.pickFiles(
+          type: type,
+          allowedExtensions: normalizedExtensions,
+        );
+      } else {
+        final single = await FilePicker.pickFile(
+          type: type,
+          allowedExtensions: normalizedExtensions,
+        );
+        pickedFiles = single != null ? [single] : const [];
+      }
 
-      if (result == null || result.files.isEmpty) {
+      if (pickedFiles.isEmpty) {
         return const IOResult.cancelled();
       }
 
       final files = <PickedFile>[];
-      for (final pf in result.files) {
+      for (final pf in pickedFiles) {
         if (limit != null && files.length >= limit) break;
 
         final ext = pf.extension?.toLowerCase() ?? _extractExtension(pf.name);
         final mime = lookupMimeType(pf.name);
+        final size = pf.lengthSync() ?? await pf.length() ?? 0;
 
         files.add(
           PickedFile(
             name: pf.name,
-            size: pf.size,
+            size: size,
             extension: ext,
             path: pf.path,
             mimeType: mime,
-            memoryBytes: pf.bytes,
-            bytesLoader: pf.bytes != null ? () async => pf.bytes! : null,
-            streamLoader: pf.readStream != null
-                ? ([int? start, int? end]) {
-                    // 若底层提供 readStream 则抹平为 Uint8List
-                    return pf.readStream!.map(
-                      (c) => c is Uint8List ? c : Uint8List.fromList(c),
-                    );
-                  }
-                : null,
+            bytesLoader: () => pf.readAsBytes(),
+            streamLoader: ([int? start, int? end]) {
+              if (start == null && end == null) {
+                return pf.readAsByteStream();
+              }
+              return pf.xFile.openRead(start, end);
+            },
           ),
         );
       }

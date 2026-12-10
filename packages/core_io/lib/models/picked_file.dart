@@ -1,5 +1,5 @@
-import 'dart:io';
 import 'package:flutter/foundation.dart';
+import '../src/io_file_bridge.dart';
 
 /// 抹平 6 端物理差异的已选文件实体。
 ///
@@ -69,7 +69,7 @@ class PickedFile {
     if (_memoryBytes != null) return _memoryBytes;
     if (_bytesLoader != null) return await _bytesLoader();
     if (path != null) {
-      return await File(path!).readAsBytes();
+      return await ioReadFileBytes(path!);
     }
     throw StateError('Cannot read bytes: no path or loader available for $name');
   }
@@ -85,9 +85,7 @@ class PickedFile {
       return _streamLoader(start, end);
     }
     if (path != null) {
-      return File(path!).openRead(start, end).map(
-            (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
-          );
+      return ioOpenFileRead(path!, start, end);
     }
     if (_memoryBytes != null) {
       final sub = (start != null || end != null)
@@ -101,20 +99,14 @@ class PickedFile {
   /// 将选取的外部文件拷贝到应用沙盒指定目标路径。
   ///
   /// - 原生端：执行底层原子文件复制。
-  /// - Web 端：将内存数据写出（若在混合容器下）。
+  /// - Web 端：不支持写本地路径，将抛出 [UnsupportedError]。
   /// 返回保存后的沙盒绝对路径。
-  Future<String> copyToPath(String targetFilePath) async {
-    final target = File(targetFilePath);
-    await target.parent.create(recursive: true);
-
-    if (path != null) {
-      final copied = await File(path!).copy(targetFilePath);
-      return copied.path;
-    } else {
-      final bytes = await readBytes();
-      final written = await target.writeAsBytes(bytes, flush: true);
-      return written.path;
-    }
+  Future<String> copyToPath(String targetFilePath) {
+    return ioCopyOrWriteToPath(
+      targetFilePath: targetFilePath,
+      sourcePath: path,
+      readBytesFallback: readBytes,
+    );
   }
 
   @override

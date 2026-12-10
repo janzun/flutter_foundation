@@ -2,9 +2,10 @@
 
 跨平台文件与媒体 I/O 桥接底座，抹平 Mobile (iOS/Android)、Desktop、Web 输入（选取）与输出（保存导出）差异。
 
-## 🏷️ 最新版本 Tag
+## 🏷️ 最新版本 Tag 与支持平台
 
-`io@1.0.0`
+- **最新 Tag**：`io@1.0.1`
+- **支持平台**：`iOS / Android / macOS / Windows / Web`（全平台抹平差异）
 
 ## 📦 接入方式 (Installation)
 
@@ -14,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_io
-      ref: io@1.0.0
+      ref: io@1.0.1
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -38,6 +39,17 @@ dependencies:
 - **Android 9 及以下 (API <= 28)** (可选兼容):
 ```xml
 <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+```
+
+---
+
+## 🧩 标准使用约束与极简接线范例 (Usage Contract)
+```dart
+// 1. 跨端选取文件 (返回流式 PickedFile，Web 与 Native 通用)
+final pickRes = await PickUtil.pickFiles(allowedExtensions: ["pdf"]);
+final bytes = await pickRes.data!.first.readBytes();
+// 2. 跨端另存为 / 浏览器下载
+await SaveUtil.saveBytesAsFile(bytes: bytes, fileName: "output.pdf");
 ```
 
 ---
