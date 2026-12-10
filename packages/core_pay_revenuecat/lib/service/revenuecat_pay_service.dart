@@ -17,11 +17,32 @@ class RevenueCatPayService extends BasePayService {
     super.debug = kDebugMode,
   });
 
+  void _updateActiveEntitlement(CustomerInfo info) {
+    final active = info.entitlements.active.isNotEmpty;
+    if (activeEntitlementNotifier.value != active) {
+      activeEntitlementNotifier.value = active;
+    }
+  }
+
+  @override
+  Future<bool> syncActiveEntitlement() async {
+    try {
+      final info = await Purchases.getCustomerInfo();
+      _updateActiveEntitlement(info);
+    } catch (e, stack) {
+      debugPrint('RevenueCatPayService.syncActiveEntitlement() failed: $e\n$stack');
+    }
+    return activeEntitlementNotifier.value;
+  }
+
   @override
   Future<void> initialize({
     required String apiKey,
   }) async {
     try {
+      if (debug) {
+        await Purchases.setLogLevel(LogLevel.debug);
+      }
       final configuration = PurchasesConfiguration(apiKey);
       final currentUserId = supabaseClient.auth.currentUser?.id;
       if (currentUserId != null && currentUserId.isNotEmpty) {
@@ -29,14 +50,18 @@ class RevenueCatPayService extends BasePayService {
       }
       await Purchases.configure(configuration);
       await Purchases.setAttributes(<String, String>{
-        r'$app_id': appId,
-        r'$debug': debug.toString(),
+        'app_id': appId,
+        'debug': debug.toString(),
       });
+      try {
+        _updateActiveEntitlement(await Purchases.getCustomerInfo());
+      } catch (_) {}
 
       await _authSubscription?.cancel();
       _authSubscription =
           supabaseClient.auth.onAuthStateChange.listen((data) async {
         if (data.event == AuthChangeEvent.signedOut) {
+          activeEntitlementNotifier.value = false;
           try {
             if (!await Purchases.isAnonymous) {
               await Purchases.logOut();
@@ -49,10 +74,11 @@ class RevenueCatPayService extends BasePayService {
         final uid = data.session?.user.id;
         if (uid != null && uid.isNotEmpty) {
           try {
-            await Purchases.logIn(uid);
+            final loginRes = await Purchases.logIn(uid);
+            _updateActiveEntitlement(loginRes.customerInfo);
             await Purchases.setAttributes(<String, String>{
-              r'$app_id': appId,
-              r'$debug': debug.toString(),
+              'app_id': appId,
+              'debug': debug.toString(),
             });
           } catch (err, st) {
             debugPrint('RevenueCat Purchases.logIn($uid) failed: $err\n$st');
@@ -61,6 +87,7 @@ class RevenueCatPayService extends BasePayService {
       });
 
       Purchases.addCustomerInfoUpdateListener((customerInfo) {
+        _updateActiveEntitlement(customerInfo);
         onEntitlementsChanged?.call();
       });
     } catch (e, stack) {
@@ -96,6 +123,12 @@ class RevenueCatPayService extends BasePayService {
           .toSet()
           .toList();
 
+      if (debug) {
+        debugPrint(
+          '[Pay.fetchProducts] querying RevenueCat: subIds=$subIds, nonSubIds=$nonSubIds',
+        );
+      }
+
       final List<StoreProduct> storeProducts = [];
       if (subIds.isNotEmpty) {
         storeProducts.addAll(await Purchases.getProducts(
@@ -111,10 +144,22 @@ class RevenueCatPayService extends BasePayService {
       }
 
       final storeMap = {for (var p in storeProducts) p.identifier: p};
+      if (debug) {
+        debugPrint(
+          '[Pay.fetchProducts] RevenueCat returned ${storeProducts.length} store products: ${storeProducts.map((e) => '${e.identifier}(${e.priceString})').toList()}',
+        );
+      }
 
       return products.map((p) {
         final sp = storeMap[p.storeProductId];
-        if (sp == null) return p;
+        if (sp == null) {
+          if (debug) {
+            debugPrint(
+              '[Pay.fetchProducts] ⚠️ store product NOT found in storeMap for storeProductId=${p.storeProductId}',
+            );
+          }
+          return p;
+        }
         return p.copyWith(
           localizedPrice: sp.priceString,
           price: sp.price,
@@ -125,7 +170,7 @@ class RevenueCatPayService extends BasePayService {
       debugPrint(
         'RevenueCatPayService.enrichStoreProducts failed: $storeError\n$storeStack',
       );
-      return products;
+      rethrow;
     }
   }
 
@@ -135,10 +180,11 @@ class RevenueCatPayService extends BasePayService {
     if (uid != null && uid.isNotEmpty) {
       final currentRcId = await Purchases.appUserID;
       if (currentRcId != uid) {
-        await Purchases.logIn(uid);
+        final loginRes = await Purchases.logIn(uid);
+        _updateActiveEntitlement(loginRes.customerInfo);
         await Purchases.setAttributes(<String, String>{
-          r'$app_id': appId,
-          r'$debug': debug.toString(),
+          'app_id': appId,
+          'debug': debug.toString(),
         });
       }
     }
@@ -153,10 +199,21 @@ class RevenueCatPayService extends BasePayService {
           ? ProductCategory.subscription
           : ProductCategory.nonSubscription;
 
+      if (debug) {
+        debugPrint(
+          '[Pay.purchase] code=${product.code}, type=${product.type.name}, billingCycle=${product.billingCycle.name}, storeProductId=${product.storeProductId}, category=${category.name}',
+        );
+      }
+
       final storeProducts = await Purchases.getProducts(
         [product.storeProductId],
         productCategory: category,
       );
+      if (debug) {
+        debugPrint(
+          '[Pay.purchase] Purchases.getProducts returned ${storeProducts.length} items',
+        );
+      }
       if (storeProducts.isEmpty) {
         return PayResult.failed(
           'Product not available in Store: ${product.storeProductId}',
@@ -168,6 +225,7 @@ class RevenueCatPayService extends BasePayService {
         PurchaseParams.storeProduct(storeProducts.first),
       );
 
+      _updateActiveEntitlement(purchaseResult.customerInfo);
       onEntitlementsChanged?.call();
 
       return PayResult.success(
@@ -177,6 +235,11 @@ class RevenueCatPayService extends BasePayService {
       );
     } on PlatformException catch (pe) {
       final errorCode = PurchasesErrorHelper.getErrorCode(pe);
+      if (debug) {
+        debugPrint(
+          '[Pay.purchase] PlatformException: errorCode=${errorCode.name}, message=${pe.message}',
+        );
+      }
       if (errorCode == PurchasesErrorCode.purchaseCancelledError) {
         return PayResult.cancelled(productCode: product.code);
       }
@@ -198,6 +261,7 @@ class RevenueCatPayService extends BasePayService {
       await _ensureRevenueCatUserSynced();
 
       final customerInfo = await Purchases.restorePurchases();
+      _updateActiveEntitlement(customerInfo);
       final hasActive = customerInfo.entitlements.active.isNotEmpty ||
           customerInfo.activeSubscriptions.isNotEmpty ||
           customerInfo.nonSubscriptionTransactions.isNotEmpty;

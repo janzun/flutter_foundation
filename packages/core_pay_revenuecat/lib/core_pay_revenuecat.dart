@@ -37,6 +37,14 @@ class Pay {
 
   static bool get isInitialized => base.Pay.isInitialized;
 
+  /// 商店本地已核验的有效权益响应式状态
+  static ValueListenable<bool> get hasActiveEntitlement =>
+      base.Pay.hasActiveEntitlement;
+
+  /// 主动向商店同步当前本地已核验权益状态
+  static Future<bool> syncActiveEntitlement() =>
+      base.Pay.syncActiveEntitlement();
+
   /// 获取商品列表 (支持按业务分组 [group] 过滤，不传则返回当前平台全部上架商品)
   static Future<List<base.ProductInfo>> fetchProducts({String? group}) =>
       base.Pay.fetchProducts(group: group);

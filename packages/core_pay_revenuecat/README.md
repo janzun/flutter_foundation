@@ -2,9 +2,10 @@
 
 基于 RevenueCat SDK 的出海跨平台应用内购买（In-App Purchase / Subscription）实现包，负责商品本地化价格补齐、收据验证、恢复购买并全自动与 `core_pay_base` 桥接。
 
-## 🏷️ 最新版本 Tag
+## 🏷️ 最新版本 Tag 与支持平台
 
-`pay_revenuecat@1.2.0`
+- **最新 Tag**：`pay_revenuecat@1.3.0`
+- **支持平台**：`iOS / Android / macOS`（⚠️ 不支持 Web / Windows，待底座补充）
 
 ## 📦 接入方式 (Installation)
 
@@ -16,7 +17,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_pay_revenuecat
-      ref: pay_revenuecat@1.2.0
+      ref: pay_revenuecat@1.3.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -60,9 +61,13 @@ class RevenueCatPayService extends BasePayService {
     super.debug = kDebugMode,
   });
 
-  /// 初始化 RevenueCat，自动注入 $app_id 与 $debug Subscriber 属性并监听会话
+  /// 初始化 RevenueCat，自动注入 app_id 与 debug Subscriber 属性并监听会话
   @override
   Future<void> initialize({required String apiKey});
+
+  /// 主动向 RevenueCat 同步当前本地已核验的有效非消耗/订阅权益状态
+  @override
+  Future<bool> syncActiveEntitlement();
 
   /// 从 common/common_test.products 拉取商品，并向应用商店查询 localizedPrice 进行补齐
   @override
