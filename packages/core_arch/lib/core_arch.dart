@@ -15,7 +15,8 @@ export 'mvvm/view_state.dart';
 export 'network/api_response.dart';
 export 'network/base_repository.dart';
 export 'network/dio_client.dart';
-export 'network/file_downloader.dart';
+export 'network/file_downloader.dart'
+    if (dart.library.js_interop) 'network/file_downloader_stub.dart';
 export 'network/network_connectivity.dart';
 export 'network/r2_uploader.dart';
 
@@ -27,10 +28,16 @@ export 'responsive/responsive_layout.dart';
 export 'responsive/screen_type.dart';
 
 // Storage
-export 'storage/backup_util.dart';
-export 'storage/file_util.dart';
-export 'storage/path_util.dart';
+export 'storage/backup_util.dart'
+    if (dart.library.js_interop) 'storage/backup_util_stub.dart';
+export 'storage/file_util.dart'
+    if (dart.library.js_interop) 'storage/file_util_stub.dart';
+export 'storage/path_util.dart'
+    if (dart.library.js_interop) 'storage/path_util_stub.dart';
 export 'storage/sp_util.dart';
+
+// Theme Tokens
+export 'theme/app_color_tokens.dart';
 
 // Transitions (Page-level)
 export 'transitions/app_transitions.dart';

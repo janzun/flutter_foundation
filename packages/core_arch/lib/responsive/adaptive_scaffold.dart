@@ -26,6 +26,18 @@ class AdaptiveScaffold extends StatelessWidget {
   final Widget? floatingActionButton;
   final Widget? drawer;
 
+  /// 平板/桌面/Web 侧栏顶部插槽（如品牌 Logo 或主创建按钮）
+  final Widget? railLeading;
+
+  /// 平板/桌面/Web 侧栏底部插槽（如账号状态、设置入口）
+  final Widget? railTrailing;
+
+  /// 侧栏背景色（默认跟随 Theme）
+  final Color? railBackgroundColor;
+
+  /// 是否显示侧栏右侧极细分割线（默认 true）
+  final bool showRailDivider;
+
   const AdaptiveScaffold({
     super.key,
     required this.selectedIndex,
@@ -35,6 +47,10 @@ class AdaptiveScaffold extends StatelessWidget {
     this.appBar,
     this.floatingActionButton,
     this.drawer,
+    this.railLeading,
+    this.railTrailing,
+    this.railBackgroundColor,
+    this.showRailDivider = true,
   });
 
   @override
@@ -78,6 +94,9 @@ class AdaptiveScaffold extends StatelessWidget {
             children: [
               NavigationRail(
                 extended: isExpanded,
+                backgroundColor: railBackgroundColor,
+                leading: railLeading,
+                trailing: railTrailing,
                 selectedIndex: selectedIndex,
                 onDestinationSelected: onDestinationSelected,
                 destinations: destinations
@@ -92,7 +111,7 @@ class AdaptiveScaffold extends StatelessWidget {
                     )
                     .toList(),
               ),
-              const VerticalDivider(thickness: 1, width: 1),
+              if (showRailDivider) const VerticalDivider(thickness: 0.5, width: 0.5),
               Expanded(child: body),
             ],
           ),

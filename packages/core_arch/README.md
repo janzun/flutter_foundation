@@ -2,9 +2,11 @@
 
 工业级 Flutter 基础架构核心底座，涵盖单向数据流 MVVM 架构、网络防御客户端、0 敏感权限安全沙盒文件管理、流式防 OOM 聚合备份、合规评分引导、响应式布局及通用扩展。
 
-## 🏷️ 最新版本 Tag
+## 🏷️ 最新版本 Tag 与支持平台
 
-`arch@1.1.0`
+- **最新 Tag**：`arch@1.2.0`
+- **支持平台**：`iOS / Android / macOS / Windows / Web`
+  - ⚠️ **局部平台限制**：`FileUtil`、`BackupUtil`、`PathUtil`、`FileDownloader` 依赖 `dart:io`，**仅支持 Native 端，Web 端严禁调用**；`BaseViewModel`、`Result`、`DioClient`、`SpUtil`、`ToastUtil`、`AdaptiveScaffold` 等支持全平台。
 
 ## 📦 接入方式 (Installation)
 
@@ -14,12 +16,58 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.1.0
+      ref: arch@1.2.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
 
 纯 Dart 与应用沙盒内部读写，**零敏感系统权限**。
+
+---
+
+## 🧩 标准使用约束与极简接线范例 (Usage Contract)
+
+### 1. Screen 路由自注册与 `start()` 唯一入口 + `ViewModel` 生命周期接线
+```dart
+class ExampleScreen extends StatefulWidget {
+  const ExampleScreen({super.key, required this.id});
+  final String id;
+
+  static const String routePath = '/example';
+  static Future<T?> start<T>(BuildContext context, {required String id, bool replace = false}) =>
+      replace ? (context.go('$routePath?id=$id'), Future.value(null)).$2 : context.push<T>('$routePath?id=$id');
+
+  static GoRoute route() => GoRoute(
+    path: routePath,
+    builder: (_, state) => ChangeNotifierProvider(
+      create: (_) => ExampleViewModel(),
+      child: ExampleScreen(id: state.uri.queryParameters['id'] ?? ''),
+    ),
+  );
+  // initState 中绑定: vm.listenEvent(_onEvent);
+  // WidgetsBinding.instance.addPostFrameCallback((_) => vm.load(widget.id));
+  @override State<ExampleScreen> createState() => _ExampleScreenState();
+}
+```
+
+### 2. 自定义 Dialog 静态 `show()` 入口
+```dart
+class ConfirmSheetDialog extends StatelessWidget {
+  const ConfirmSheetDialog({super.key});
+  static Future<bool?> show(BuildContext context) =>
+      showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => const ConfirmSheetDialog());
+  @override Widget build(BuildContext context) => const SizedBox.shrink();
+}
+```
+
+### 3. `BaseViewModel<S, E>` 与 `Result<T>.fold`
+```dart
+final res = await _repo.fetchData();
+res.fold(
+  (data) => updateUiState((s) => s.copyWith(viewState: ViewState.success, data: data)),
+  (err) => sendUiEvent(ShowToastEvent(err.message)),
+);
+```
 
 ---
 
@@ -228,4 +276,78 @@ class RateAppUtil {
   /// 设置页主动评分：无门槛，系统评分不可用时跳转商店（iOS 需 appStoreId）
   static Future<void> requestReview({String? appStoreId});
 }
+```
+
+
+### 6. 响应式布局、多方位弹窗、四态与流畅微动效组件 (全平台可用)
+
+```dart
+/// 语义化 80/15/5 色彩 Token 扩展基类 (零默认审美绑定，与 02_APP_DESIGN.md 1:1 对齐)
+class AppColorTokens extends ThemeExtension<AppColorTokens> {
+  const AppColorTokens({
+    required Color canvas, required Color surface, required Color surfaceElevated,
+    required Color borderSubtle, required Color accent, required Color textPrimary,
+    required Color textMuted, required Color success, required Color warning, required Color error,
+  });
+}
+extension AppColorTokensContext on BuildContext { AppColorTokens get tokens; }
+
+/// 标准 3 档断点 (Material 3: compact < 600, medium 600~839 折叠屏展开/平板, expanded >= 840)
+enum ScreenType { compact, medium, expanded; bool get isMobile; bool get isTablet; bool get isDesktop; }
+
+/// BuildContext 响应式扩展
+extension ResponsiveContext on BuildContext {
+  double get screenWidth;
+  ScreenType get screenType;
+  T responsiveValue<T>({required T compact, T? medium, T? expanded});
+}
+
+/// 跨端三态响应式布局构建器
+class ResponsiveLayout extends StatelessWidget {
+  const ResponsiveLayout({super.key, required WidgetBuilder compact, WidgetBuilder? medium, WidgetBuilder? expanded});
+}
+
+/// 自适应导航脚手架 (Compact 底部导航 / Medium 导航轨 / Expanded 展开侧栏，支持桌面/Web 头尾插槽)
+class AdaptiveDestination { const AdaptiveDestination({required IconData icon, IconData? selectedIcon, required String label}); }
+class AdaptiveScaffold extends StatelessWidget {
+  const AdaptiveScaffold({
+    super.key, required int selectedIndex, required ValueChanged<int> onDestinationSelected,
+    required List<AdaptiveDestination> destinations, required Widget body,
+    PreferredSizeWidget? appBar, Widget? floatingActionButton, Widget? drawer,
+    Widget? railLeading, Widget? railTrailing, Color? railBackgroundColor, bool showRailDivider = true,
+  });
+}
+
+/// 宽屏居中限宽容器 (防折叠屏/桌面端过度拉伸)
+class ContentMaxWidth extends StatelessWidget { const ContentMaxWidth({super.key, required Widget child, double maxWidth = 1200}); }
+
+/// 5 方位物理弹性弹窗工具 (支持免 Context 唤起)
+enum DialogPosition { center, bottom, top, right, left }
+class DialogUtil {
+  static Future<T?> show<T>({BuildContext? context, required WidgetBuilder builder, DialogPosition position = DialogPosition.center, bool barrierDismissible = true, Color barrierColor, Duration duration});
+  static Future<bool> confirm({BuildContext? context, required String title, required String content, String confirmText, String cancelText});
+}
+
+/// 无头四态结构分发容器 (UI 应由宿主 App 通过 loadingBuilder/emptyBuilder/errorBuilder 注入)
+class StateLoadWidget extends StatelessWidget {
+  const StateLoadWidget({
+    super.key, required ViewState viewState, required WidgetBuilder contentBuilder,
+    WidgetBuilder? loadingBuilder, WidgetBuilder? emptyBuilder, WidgetBuilder? errorBuilder,
+    Widget? loadingWidget, Widget? emptyWidget, Widget? errorWidget,
+    String? emptyText, String? errorText, VoidCallback? onRetry,
+  });
+}
+
+/// 路由转场与高频交互微动效组件
+class AppTransitions {
+  static CustomTransitionPage<T> slideHorizontal<T>({required Widget child, ...});
+  static CustomTransitionPage<T> slideUp<T>({required Widget child, ...});
+  static CustomTransitionPage<T> fade<T>({required Widget child, ...});
+  static CustomTransitionPage<T> adaptive<T>({required BuildContext context, required Widget child, ...});
+}
+class BouncingTap extends StatefulWidget { const BouncingTap({super.key, required Widget child, required VoidCallback? onTap, double scaleLowerLimit = 0.96, Duration duration = const Duration(milliseconds: 100), bool enableFeedback = true}); }
+class DebounceTap extends StatefulWidget { const DebounceTap({super.key, required Widget child, required VoidCallback? onTap, Duration duration = const Duration(milliseconds: 500)}); }
+class DebounceButton extends StatelessWidget { const DebounceButton({super.key, required Widget child, required VoidCallback? onPressed, Duration debounceDuration = const Duration(milliseconds: 500), ButtonStyle? style}); }
+class HideKeyboardTap extends StatelessWidget { const HideKeyboardTap({super.key, required Widget child}); }
+class AppScrollBehavior extends MaterialScrollBehavior { const AppScrollBehavior(); }
 ```
