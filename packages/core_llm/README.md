@@ -3,8 +3,9 @@
 ## 1. 介绍
 跨平台通用 LLM 适配器与 AI 提示词工具包。统一封装 Google Gemini 与 OpenAI Compatible（支持 DeepSeek、OpenAI、月之暗面等任意兼容规范接口）的非流式与流式生成调用。内置会议纪要与录音转写结构化提炼工具 `SummaryHelper`，支持纯净 Markdown 导出与多语言自适应。
 
-## 2. 最新版本 Tag
-`llm@1.0.0`
+## 2. 最新版本 Tag 与支持平台
+- **最新 Tag**：`llm@1.0.0`
+- **支持平台**：`iOS / Android / macOS / Windows / Web`（全平台纯 HTTP/SSE）
 
 ## 3. 接入方式
 在项目 `pubspec.yaml` 中通过 Git 形式引入：
@@ -20,7 +21,16 @@ dependencies:
 ## 4. 必要配置
 纯 Dart/Flutter 抽象层与网络协议实现，无原生硬件或平台权限配置要求。
 
-## 5. 完整 API 列表
+## 5. 标准使用约束与极简接线范例 (Usage Contract)
+```dart
+final client = CoreLlmClient.gemini(apiKey: apiKey, model: "gemini-2.5-flash");
+final stream = client.generateStream(prompt: "总结以下内容...");
+await for (final chunk in stream) { /* 增量渲染 */ }
+```
+
+---
+
+## 6. 完整 API 列表
 
 ### 5.1 门面客户端 `CoreLlmClient`
 ```dart

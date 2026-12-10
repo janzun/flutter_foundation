@@ -2,9 +2,10 @@
 
 基于 `isar_community` 的高性能 NoSQL 实体数据库底座，提供代码优先（Code-First）、零手写 SQL、跨表原子事务与原子防毁库快照导入导出支持。
 
-## 🏷️ 最新版本 Tag
+## 🏷️ 最新版本 Tag 与支持平台
 
-`database@2.0.0`
+- **最新 Tag**：`database@2.0.0`
+- **支持平台**：`iOS / Android / macOS / Windows`（⚠️ **不支持 Web**，Web 端请用 OPFS / IndexedDB）
 
 ## 📦 接入方式 (Installation)
 
@@ -24,6 +25,17 @@ dev_dependencies:
 ## ⚙️ 必要配置 (Configuration)
 
 纯 Dart + `isar_community` 引擎，无需任何敏感系统权限。
+
+---
+
+## 🧩 标准使用约束与极简接线范例 (Usage Contract)
+```dart
+// 1. 仅 Native 端初始化 (不支持 Web)
+final dir = await PathUtil.appDocumentsDirectory;
+await IsarDatabase.instance.init(directory: dir.path, schemas: [ItemSchema]);
+// 2. 业务 DAO 继承 BaseIsarDao<T>，自动具备事务与响应式流
+class ItemDao extends BaseIsarDao<Item> { ItemDao() : super(IsarDatabase.instance.isar); }
+```
 
 ---
 

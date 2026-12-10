@@ -6,63 +6,52 @@
 
 ## 📦 模块矩阵 (Packages)
 
-| Package | 职责介绍 | 最新 Tag | 依赖与特性 |
+| Package (`pubspec` 依赖名) | 职责介绍 | 最新 Tag | 支持平台与特性 |
 | :--- | :--- | :--- | :--- |
-| **[`core_arch`](packages/core_arch)** | 架构基建：UDF MVVM、网络防御、0 权限沙盒 I/O、流式防 OOM 聚合备份、合规评分引导 | `arch@1.1.0` | 纯 Dart / 零敏感权限 |
-| **[`core_database`](packages/core_database)** | 结构化存储：基于 `isar_community` 的 NoSQL、代码优先 (Code-First)、跨表原子事务、防毁库安全快照还原 | `database@2.0.0` | 路径外部注入 / 彻底解耦 |
-| **[`core_io`](packages/core_io)** | 跨端资产交互：原生相册选取/拍摄、文件另存为/下载、跨端流式 PickedFile | `io@1.0.0` | 抹平 Mobile/Desktop/Web |
-| **[`core_auth_base`](packages/core_auth_base)** | 统一身份基础抽象：通用用户模型 `UserData`、权益资产 `EntitlementInfo`、`Auth` 静态门面与 `BaseAuthService` 契约抽象（**禁止业务 App 直接依赖，仅供实现包继承**） | `auth_base@1.0.1` | 纯抽象契约 / 禁 App 直连 |
-| **[`core_auth_apple`](packages/core_auth_apple)** | Apple 渠道登录复用：专为 iOS/macOS 打造的渠道登录闭环，全量透传 `core_auth_base` 并默认原生 Apple 授权 | `auth_apple@1.0.1` | iOS / macOS / 原生集成 |
-| **[`core_auth_google`](packages/core_auth_google)** | Google 渠道登录复用：专为 Android/Web 打造的渠道登录闭环，全量透传 `core_auth_base` 并默认原生 Google 授权 | `auth_google@1.0.1` | Android / iOS / Web 跨端 |
-| **[`core_pay_base`](packages/core_pay_base)** | 统一支付基础抽象：商品模型 `ProductInfo`、白名单商品拉取模板方法、`Pay` 门面与 `BasePayService` 契约抽象（**禁止业务 App 直接依赖，仅供实现包继承**） | `pay_base@1.1.0` | 纯抽象契约 / 禁 App 直连 |
-| **[`core_pay_revenuecat`](packages/core_pay_revenuecat)** | 支付实现：RevenueCat Purchases SDK 适配器、StoreProduct 统一转换 | `pay_revenuecat@1.1.0` | 抹平 AppStore/GooglePlay |
-| **[`core_paywall`](packages/core_paywall)** | 变现转化套件：4套高转化海外模板、SKU合规联动、退出挽留与漏斗事件 | `paywall@1.0.0` | 零包间依赖 / 纯 UI 引擎 |
-| **[`core_analytics`](packages/core_analytics)** | 高性能埋点：统一网关协议 POST /v1/events、全自动路由停留统计、批量异步微任务队列 | `analytics@1.0.0` | 零第三方云 SDK 依赖 |
-| **[`core_camera`](packages/core_camera)** | 原生极速相机：Zero-Shutter-Lag 秒拍、4:3 画幅满帧、原子 AF/AE、零拷贝人脸实时分析流 | `camera@1.0.0` | Android CameraX + iOS AVFoundation |
-| **[`core_llm`](packages/core_llm)** | 统一大模型：Gemini 与 OpenAI Compatible 双适配器、流式输出、纪要提炼 SummaryHelper | `llm@1.0.0` | 纯净 Markdown / 多语言自适应 |
+| **[`core_arch`](packages/core_arch)** | 架构基建：UDF MVVM、网络防御、0 权限沙盒 I/O、流式防 OOM 聚合备份、合规评分引导 | `arch@1.2.0` | 全平台 *(注：`FileUtil`/`BackupUtil`/`PathUtil` 仅 Native，Web 禁调)* |
+| **[`core_database`](packages/core_database)** | 结构化存储：基于 `isar_community` 的 NoSQL、代码优先 (Code-First)、跨表原子事务、防毁库安全快照还原 | `database@2.0.0` | iOS / Android / macOS / Windows *(不支持 Web)* |
+| **[`core_io`](packages/core_io)** | 跨端资产交互：原生相册选取/拍摄、文件另存为/下载、跨端流式 PickedFile | `io@1.0.1` | 全平台 (Mobile / Desktop / Web) |
+| **[`core_auth_base`](packages/core_auth_base)** | 统一身份基础抽象：`UserData`、`EntitlementInfo`、`Auth` 门面与 `BaseAuthService`（**禁 App 直连**） | `auth_base@1.2.0` | 全平台 *(纯抽象契约 / 禁直连)* |
+| **[`core_auth_apple`](packages/core_auth_apple)** (`core_auth`) | Apple 渠道登录复用：iOS/macOS 原生 Apple 授权，全量透传 `core_auth_base` | `auth_apple@1.2.0` | iOS / macOS *(真实依赖名 `core_auth`)* |
+| **[`core_auth_google`](packages/core_auth_google)** (`core_auth`) | Google 渠道登录复用：Android/iOS/Web 原生 Google 授权，全量透传 `core_auth_base` | `auth_google@1.2.0` | Android / iOS / Web *(真实依赖名 `core_auth`)* |
+| **[`core_pay_base`](packages/core_pay_base)** | 统一支付基础抽象：`ProductInfo`、`Pay` 门面与 `BasePayService`（**禁 App 直连**） | `pay_base@1.3.0` | 全平台 *(纯抽象契约 / 禁直连)* |
+| **[`core_pay_revenuecat`](packages/core_pay_revenuecat)** | 支付实现：RevenueCat Purchases SDK 适配器、StoreProduct 统一转换 | `pay_revenuecat@1.3.0` | iOS / Android / macOS *(Web/Windows 待补充)* |
+| **[`core_paywall`](packages/core_paywall)** | 变现转化套件：5 套高转化模板、SKU 合规联动、退出挽留与漏斗事件 | `paywall@1.2.0` | 全平台 *(零包间依赖 / 纯 UI 引擎)* |
+| **[`core_analytics`](packages/core_analytics)** | 高性能埋点：统一网关协议 POST /v1/events、全自动路由停留统计、批量异步微任务队列 | `analytics@1.0.1` | 全平台 *(零第三方云 SDK 依赖)* |
+| **[`core_camera`](packages/core_camera)** | 原生极速相机：Zero-Shutter-Lag 秒拍、4:3 画幅满帧、原子 AF/AE、零拷贝人脸实时流 | `camera@1.1.0` | iOS / Android |
+| **[`core_llm`](packages/core_llm)** | 统一大模型：Gemini 与 OpenAI Compatible 双适配器、流式输出、纪要提炼 SummaryHelper | `llm@1.0.0` | 全平台 |
 
 ---
 
 ## 🚀 外部工程接入规范 (Usage)
 
-在具体业务 App 的 `pubspec.yaml` 中，通过 Git Path + Tag 锁定所需底座模块：
+在具体业务 App 的 `pubspec.yaml` 中，通过 Git Path + Tag 锁定所需底座模块（注意 `core_auth_apple` / `core_auth_google` 的真实依赖名均为 `core_auth`）：
 
 ```yaml
 dependencies:
-  # 基础架构与网络
   core_arch:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.1.0
+      ref: arch@1.2.0
 
-  # 本地数据库 (按需)
-  core_database:
-    git:
-      url: git@github.com:janzun/flutter_foundation.git
-      path: packages/core_database
-      ref: database@2.0.0
-
-  # 文件与媒体选取/保存 (按需)
-  core_io:
-    git:
-      url: git@github.com:janzun/flutter_foundation.git
-      path: packages/core_io
-      ref: io@1.0.0
-
-  # 埋点与数据统计 (按需)
   core_analytics:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_analytics
-      ref: analytics@1.0.0
+      ref: analytics@1.0.1
 
-  # 大模型与 AI 助手 (按需)
-  core_llm:
+  core_paywall:
     git:
       url: git@github.com:janzun/flutter_foundation.git
-      path: packages/core_llm
-      ref: llm@1.0.0
+      path: packages/core_paywall
+      ref: paywall@1.2.0
+
+  core_auth:
+    git:
+      url: git@github.com:janzun/flutter_foundation.git
+      path: packages/core_auth_apple # 或 packages/core_auth_google
+      ref: auth_apple@1.2.0        # 或 auth_google@1.2.0
 ```
 
 ---
@@ -73,5 +62,6 @@ dependencies:
 
 1. **质量门禁**：改动后必须执行 `flutter analyze` 保持 0 issues，相关单测 100% 通过。
 2. **版本号递增**：改动受影响 package 的 `pubspec.yaml` 版本号（遵循 SemVer 规范）。
-3. **README 同步**：更新受影响 package `README.md`，严格遵循统一五段式结构（介绍、最新版本 Tag、接入方式、必要配置、完整 API 列表）。
+3. **双层 README 同步**：更新受影响 package `README.md`（严格遵循标准 **6 段式** 结构：介绍、最新 Tag 与支持平台、接入方式、必要配置、标准使用约束与极简接线范例、完整 API 列表），并同步更新本根 `README.md` 总表。
 4. **Git 打标发布**：每次版本发布必须打上 `<short_name>@<version>` 格式的 Git Tag 并推送到远程。
+5. **与 `app_dev_flow` 跨仓联动**：本仓库为 `app_dev_flow` 编码 Agent（`s_flutter` / `s_arch`）的唯一底座 API 事实来源；新增包或发新 Tag 后请同步更新 `app_dev_flow/.agents/rules/base_capabilities.md`。
