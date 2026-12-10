@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -22,6 +20,16 @@ abstract class BasePayService {
 
   /// 资产可能发生变动的全局回调 (购买成功/恢复成功/渠道后台推送)
   VoidCallback? onEntitlementsChanged;
+
+  /// 商店本地已核验的有效非消耗/订阅权益状态通知器（供前端 0 秒即时响应）
+  @protected
+  final ValueNotifier<bool> activeEntitlementNotifier = ValueNotifier<bool>(false);
+
+  /// 商店本地已核验的有效非消耗/订阅权益响应式状态
+  ValueListenable<bool> get hasActiveEntitlement => activeEntitlementNotifier;
+
+  /// 主动向商店同步当前本地权益状态
+  Future<bool> syncActiveEntitlement() async => activeEntitlementNotifier.value;
 
   BasePayService({
     required this.appId,
@@ -63,12 +71,12 @@ abstract class BasePayService {
       for (final item in rawList) {
         final map = Map<String, dynamic>.from(item as Map);
         products.add(ProductInfo(
-          code: map['code'] as String,
-          group: map['group'] as String? ?? 'default',
+          code: (map['code'] as String).trim(),
+          group: (map['group'] as String? ?? 'default').trim(),
           type: _parseProductType(map['type'] as String? ?? 'subscription'),
           billingCycle:
               _parseBillingCycle(map['billing_cycle'] as String? ?? 'one_off'),
-          storeProductId: map['store_product_id'] as String? ?? '',
+          storeProductId: (map['store_product_id'] as String? ?? '').trim(),
           storeParams: Map<String, dynamic>.from(
             map['store_params'] as Map? ?? <String, dynamic>{},
           ),
@@ -80,7 +88,7 @@ abstract class BasePayService {
       debugPrint(
         'BasePayService.fetchProducts(appId: $appId, group: $group) failed. Error: $e\n$stack',
       );
-      return [];
+      rethrow;
     }
   }
 
@@ -93,11 +101,18 @@ abstract class BasePayService {
   @protected
   String get currentPlatform {
     if (kIsWeb) return 'web';
-    if (Platform.isIOS) return 'ios';
-    if (Platform.isAndroid) return 'android';
-    if (Platform.isMacOS) return 'macos';
-    if (Platform.isWindows) return 'windows';
-    return 'unknown';
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.iOS:
+        return 'ios';
+      case TargetPlatform.android:
+        return 'android';
+      case TargetPlatform.macOS:
+        return 'macos';
+      case TargetPlatform.windows:
+        return 'windows';
+      default:
+        return 'unknown';
+    }
   }
 
   /// 唤起购买指定商品
@@ -108,7 +123,9 @@ abstract class BasePayService {
 
   /// 释放资源
   @mustCallSuper
-  void dispose() {}
+  void dispose() {
+    activeEntitlementNotifier.dispose();
+  }
 
   ProductType _parseProductType(String str) {
     switch (str) {

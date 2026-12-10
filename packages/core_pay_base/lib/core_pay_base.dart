@@ -12,6 +12,7 @@ class Pay {
   Pay._();
 
   static BasePayService? _instance;
+  static final ValueNotifier<bool> _inactiveEntitlement = ValueNotifier<bool>(false);
 
   static BasePayService get _impl {
     if (_instance == null) {
@@ -19,6 +20,14 @@ class Pay {
     }
     return _instance!;
   }
+
+  /// 商店本地已核验的有效权益响应式状态（未初始化时安全返回 false）
+  static ValueListenable<bool> get hasActiveEntitlement =>
+      _instance?.hasActiveEntitlement ?? _inactiveEntitlement;
+
+  /// 主动向商店同步当前本地已核验权益状态
+  static Future<bool> syncActiveEntitlement() async =>
+      _instance == null ? false : _impl.syncActiveEntitlement();
 
   /// 资产可能发生变动的全局回调 (购买成功/恢复成功/渠道后台推送)
   static VoidCallback? get onEntitlementsChanged => _impl.onEntitlementsChanged;

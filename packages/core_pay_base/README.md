@@ -2,9 +2,10 @@
 
 跨平台商业化变现与支付抽象底座，统一定义商品模型 (`ProductInfo`)、交易生命周期结果 (`PayResult`)，以及基于单例的支付中枢门面 (`Pay`)。
 
-## 🏷️ 最新版本 Tag
+## 🏷️ 最新版本 Tag 与支持平台
 
-`pay_base@1.2.0`
+- **最新 Tag**：`pay_base@1.3.0`
+- **支持平台**：`iOS / Android / macOS / Windows / Web`（纯抽象契约，禁 App 直连）
 
 ## 📦 接入方式 (Installation)
 
@@ -20,7 +21,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_pay_base
-      ref: pay_base@1.2.0
+      ref: pay_base@1.3.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -35,6 +36,12 @@ dependencies:
 
 ```dart
 class Pay {
+  /// 商店本地已核验的有效权益响应式状态（未初始化时安全返回 false）
+  static ValueListenable<bool> get hasActiveEntitlement;
+
+  /// 主动向商店同步当前本地已核验权益状态
+  static Future<bool> syncActiveEntitlement();
+
   /// 资产可能发生变动的全局回调 (购买成功/恢复成功/渠道推送)
   static VoidCallback? get onEntitlementsChanged;
   static set onEntitlementsChanged(VoidCallback? callback);
