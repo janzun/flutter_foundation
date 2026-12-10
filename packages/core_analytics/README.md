@@ -3,8 +3,9 @@
 ## 1. 介绍
 移动端高性能、隐私合规的埋点模块。采用零第三方云 SDK 方案，直接对接统一网关协议 `POST /v1/events`。内置应用生命周期全自动追踪、路由停留时长自动结算、批量微任务队列上报（内存缓冲+定时刷新+切入后台兜底）、全局公共属性维护与无侵入异常捕获。
 
-## 2. 最新版本 Tag
-`analytics@1.0.0`
+## 2. 最新版本 Tag 与支持平台
+- **最新 Tag**：`analytics@1.0.1`
+- **支持平台**：`iOS / Android / macOS / Windows / Web`（全平台）
 
 ## 3. 接入方式
 在项目 `pubspec.yaml` 中通过 Git 形式引入：
@@ -14,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_analytics
-      ref: analytics@1.0.0
+      ref: analytics@1.0.1
 ```
 
 ## 4. 必要配置
@@ -28,7 +29,19 @@ MaterialApp(
 )
 ```
 
-## 5. 完整 API 列表
+## 5. 标准使用约束与极简接线范例 (Usage Contract)
+```dart
+// 1. 初始化 (移动端须在用户同意隐私政策后调用)
+await Analytics.initialize(appId: AppConfig.appId, endpoint: AppConfig.analyticsEndpoint);
+// 2. GoRouter 中挂载页面停留统计
+final router = GoRouter(observers: [AnalyticsRouteObserver()], routes: [...]);
+// 3. 业务漏斗打点
+Analytics.track("core_task_completed", {"duration_ms": 420});
+```
+
+---
+
+## 6. 完整 API 列表
 
 ### 5.1 对外门面类 `Analytics`
 ```dart

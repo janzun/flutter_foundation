@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -56,25 +55,25 @@ class DeviceCollector {
         deviceBrand = webInfo.browserName.name;
         deviceModel = webInfo.userAgent ?? 'browser';
         osVersion = webInfo.platform ?? 'web';
-      } else if (Platform.isAndroid) {
+      } else if (defaultTargetPlatform == TargetPlatform.android) {
         platformName = 'android';
         final androidInfo = await deviceInfoPlugin.androidInfo;
         deviceBrand = androidInfo.brand.isNotEmpty ? androidInfo.brand : 'Android';
         deviceModel = androidInfo.model.isNotEmpty ? androidInfo.model : 'Unknown';
         osVersion = 'Android ${androidInfo.version.release} (SDK ${androidInfo.version.sdkInt})';
-      } else if (Platform.isIOS) {
+      } else if (defaultTargetPlatform == TargetPlatform.iOS) {
         platformName = 'ios';
         final iosInfo = await deviceInfoPlugin.iosInfo;
         deviceBrand = 'Apple';
         deviceModel = iosInfo.utsname.machine.isNotEmpty ? iosInfo.utsname.machine : iosInfo.model;
         osVersion = '${iosInfo.systemName} ${iosInfo.systemVersion}';
-      } else if (Platform.isMacOS) {
+      } else if (defaultTargetPlatform == TargetPlatform.macOS) {
         platformName = 'macos';
         final macInfo = await deviceInfoPlugin.macOsInfo;
         deviceBrand = 'Apple';
         deviceModel = macInfo.model;
         osVersion = 'macOS ${macInfo.osRelease}';
-      } else if (Platform.isWindows) {
+      } else if (defaultTargetPlatform == TargetPlatform.windows) {
         platformName = 'windows';
         final winInfo = await deviceInfoPlugin.windowsInfo;
         deviceBrand = 'PC';
@@ -117,7 +116,7 @@ class DeviceCollector {
         deviceId: customDeviceId ?? const Uuid().v4(),
         deviceBrand: 'unknown',
         deviceModel: 'unknown',
-        platform: kIsWeb ? 'web' : Platform.operatingSystem,
+        platform: kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase(),
         osVersion: 'unknown',
         appVersion: '1.0.0',
         buildNumber: '1',
