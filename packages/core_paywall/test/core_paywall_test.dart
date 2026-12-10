@@ -95,7 +95,7 @@ void main() {
             builder: (context) => Scaffold(
               body: ElevatedButton(
                 onPressed: () async {
-                  finalResult = await Paywall.show(
+                  finalResult = await Paywall.start(
                     context,
                     placement: 'onboarding',
                     plans: [subPlan, lifetimePlan],
