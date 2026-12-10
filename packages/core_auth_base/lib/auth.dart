@@ -100,13 +100,11 @@ class Auth {
 
   /// 带退避重试的档案刷新（用于支付或恢复购买后等待 Webhook 异步落库）
   static Future<AuthResult<UserData>> refreshProfileWithRetry({
-    List<Duration> delays = const [
-      Duration(milliseconds: 800),
-      Duration(milliseconds: 1500),
-      Duration(milliseconds: 2500),
-    ],
+    List<Duration>? delays,
   }) =>
-      _impl.refreshProfileWithRetry(delays: delays);
+      delays == null
+          ? _impl.refreshProfileWithRetry()
+          : _impl.refreshProfileWithRetry(delays: delays);
 
   /// 退出登录
   static Future<void> signOut() => _impl.signOut();

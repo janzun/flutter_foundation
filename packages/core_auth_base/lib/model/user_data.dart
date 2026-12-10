@@ -36,8 +36,8 @@ class UserData with _$UserData {
   factory UserData.fromJson(Map<String, dynamic> json) =>
       _$UserDataFromJson(json);
 
-  /// 便捷属性：当前是否为有效 VIP (检索有效且未过期的 membership 权益)
-  bool get isVip => entitlements.any(
+  /// 便捷属性：当前是否为有效 Pro 会员 (检索有效且未过期的 membership 权益)
+  bool get isPro => entitlements.any(
         (e) =>
             e.type == 'membership' &&
             e.status == 'active' &&
@@ -45,28 +45,28 @@ class UserData with _$UserData {
             (e.expireAt == null || e.expireAt!.isAfter(DateTime.now())),
       );
 
-  /// 便捷属性：当前有效 VIP 会员等级 (如 'pro', 'svip')
-  String? get vipTier {
-    final validVips = entitlements.where(
+  /// 便捷属性：当前有效 Pro 会员等级 (如 'pro', 'svip')
+  String? get proTier {
+    final validPros = entitlements.where(
       (e) =>
           e.type == 'membership' &&
           e.status == 'active' &&
           e.tier != 'free' &&
           (e.expireAt == null || e.expireAt!.isAfter(DateTime.now())),
     );
-    return validVips.isEmpty ? null : validVips.first.tier;
+    return validPros.isEmpty ? null : validPros.first.tier;
   }
 
-  /// 便捷属性：VIP 到期截止时间
-  DateTime? get vipExpireAt {
-    final validVips = entitlements.where(
+  /// 便捷属性：Pro 会员到期截止时间 (null 为终身/永久)
+  DateTime? get proExpireAt {
+    final validPros = entitlements.where(
       (e) =>
           e.type == 'membership' &&
           e.status == 'active' &&
           e.tier != 'free' &&
           (e.expireAt == null || e.expireAt!.isAfter(DateTime.now())),
     );
-    return validVips.isEmpty ? null : validVips.first.expireAt;
+    return validPros.isEmpty ? null : validPros.first.expireAt;
   }
 
   /// 便捷属性：当前标准积分余额

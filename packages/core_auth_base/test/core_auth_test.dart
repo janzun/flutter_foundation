@@ -60,8 +60,8 @@ void main() {
       expect(user.id, equals('7c9e6679-7425-40de-944b-e07fc1f90ae7'));
       expect(user.displayName, equals('alex'));
       expect(user.isNewUser, isTrue);
-      expect(user.isVip, isTrue);
-      expect(user.vipTier, equals('pro'));
+      expect(user.isPro, isTrue);
+      expect(user.proTier, equals('pro'));
       expect(user.pointsBalance, equals(100));
       expect(user.getBalance('ai_summary'), equals(5.0));
       expect(user.entitlements.length, equals(3));
@@ -77,8 +77,8 @@ void main() {
       };
 
       final user = UserData.fromJson(mockJson);
-      expect(user.isVip, isFalse);
-      expect(user.vipTier, isNull);
+      expect(user.isPro, isFalse);
+      expect(user.proTier, isNull);
       expect(user.pointsBalance, equals(0));
       expect(user.entitlements, isEmpty);
     });

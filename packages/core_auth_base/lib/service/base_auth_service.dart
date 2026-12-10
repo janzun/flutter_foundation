@@ -31,6 +31,7 @@ abstract class BaseAuthService {
       StreamController<UserData?>.broadcast();
   UserData? _currentUser;
   StreamSubscription<AuthState>? _authSubscription;
+  Future<AuthResult<UserData>>? _ongoingRetryRefresh;
 
   BaseAuthService({
     required this.client,
@@ -135,14 +136,32 @@ abstract class BaseAuthService {
 
   /// 带退避重试的档案刷新（用于支付或恢复购买后等待 Webhook 异步落库）
   ///
-  /// 默认依次等待 `800ms -> 1500ms -> 2500ms`，一旦检测到权益列表较刷新前发生变动即提前结束。
+  /// 默认依次等待 `1s -> 2s -> 4s -> 8s -> 15s`（覆盖约 30 秒异步窗口），一旦检测到权益列表较刷新前发生变动即提前结束。
   Future<AuthResult<UserData>> refreshProfileWithRetry({
     List<Duration> delays = const [
-      Duration(milliseconds: 800),
-      Duration(milliseconds: 1500),
-      Duration(milliseconds: 2500),
+      Duration(seconds: 1),
+      Duration(seconds: 2),
+      Duration(seconds: 4),
+      Duration(seconds: 8),
+      Duration(seconds: 15),
     ],
-  }) async {
+  }) {
+    final existing = _ongoingRetryRefresh;
+    if (existing != null) return existing;
+
+    final future = _runRefreshProfileWithRetry(delays);
+    _ongoingRetryRefresh = future;
+    future.whenComplete(() {
+      if (identical(_ongoingRetryRefresh, future)) {
+        _ongoingRetryRefresh = null;
+      }
+    });
+    return future;
+  }
+
+  Future<AuthResult<UserData>> _runRefreshProfileWithRetry(
+    List<Duration> delays,
+  ) async {
     final previousEntitlements = _currentUser?.entitlements;
     AuthResult<UserData> latestResult = await refreshProfile();
     if (!latestResult.isSuccess ||

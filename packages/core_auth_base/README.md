@@ -2,9 +2,10 @@
 
 通用跨平台用户认证与中台档案同步基础底座，基于 Supabase Auth 驱动，提供统一不可变用户档案模型 (`UserData`)、会员与积分资产解析 (`EntitlementInfo`)，以及响应式用户流 (`userDataStream`)。
 
-## 🏷️ 最新版本 Tag
+## 🏷️ 最新版本 Tag 与支持平台
 
-`auth_base@1.1.0`
+- **最新 Tag**：`auth_base@1.2.0`
+- **支持平台**：`iOS / Android / macOS / Windows / Web`（纯抽象契约，禁 App 直连）
 
 ## 📦 接入方式 (Installation)
 
@@ -20,7 +21,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_auth_base
-      ref: auth_base@1.1.0
+      ref: auth_base@1.2.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -110,9 +111,9 @@ class UserData {
   final List<EntitlementInfo> entitlements; // 用户当前拥有的有效权益资产列表 (默认无赠送，为空数组 [])
 
   // 便捷计算属性
-  bool get isVip;              // 当前是否为有效 VIP 会员
-  String? get vipTier;         // 当前有效 VIP 等级 ('pro' / 'svip')
-  DateTime? get vipExpireAt;   // VIP 到期截止时间 (null 为永久)
+  bool get isPro;              // 当前是否为有效 Pro 会员
+  String? get proTier;         // 当前有效 Pro 等级 ('pro' / 'svip')
+  DateTime? get proExpireAt;   // Pro 到期截止时间 (null 为永久)
   int get pointsBalance;       // 当前标准积分余额
   double getBalance(String code, {String type = 'quota'}); // 获取指定资产额度
 }
