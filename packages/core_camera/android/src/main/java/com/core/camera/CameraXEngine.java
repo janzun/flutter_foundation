@@ -331,7 +331,7 @@ public class CameraXEngine {
             .setTargetRotation(Surface.ROTATION_0)
             .build();
 
-    if ("faceDetection".equalsIgnoreCase(analyzerMode)) {
+    if ("faceDetection".equalsIgnoreCase(analyzerMode) && MlKitFaceAnalyzer.isAvailable()) {
       frameAnalyzer = new MlKitFaceAnalyzer();
       imageAnalysis.setAnalyzer(
           analysisExecutor,

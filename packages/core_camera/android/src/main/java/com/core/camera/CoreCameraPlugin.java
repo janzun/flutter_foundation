@@ -1,14 +1,10 @@
 package com.core.camera;
 
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.net.Uri;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.core.camera.analyzer.MlKitFaceAnalyzer;
 import com.core.camera.analyzer.NativeFrameAnalyzer;
-import com.google.mlkit.vision.common.InputImage;
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.activity.ActivityAware;
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
@@ -234,16 +230,18 @@ public class CoreCameraPlugin
       return;
     }
 
-    try {
-      InputImage image =
-          applicationContext != null
-              ? InputImage.fromFilePath(applicationContext, Uri.fromFile(file))
-              : InputImage.fromBitmap(BitmapFactory.decodeFile(filePath), 0);
+    if (!MlKitFaceAnalyzer.isAvailable()) {
+      result.error(
+          "FACE_DETECTION_DISABLED",
+          "ML Kit face detection is disabled (coreCamera.faceDetection=none)",
+          null);
+      return;
+    }
 
-      MlKitFaceAnalyzer.detectFacesFromImage(
-          image,
-          image.getWidth(),
-          image.getHeight(),
+    try {
+      MlKitFaceAnalyzer.detectFacesFromFile(
+          applicationContext,
+          filePath,
           new MlKitFaceAnalyzer.StaticAnalysisCallback() {
             @Override
             public void onSuccess(@NonNull List<Map<String, Object>> faces) {
@@ -267,19 +265,17 @@ public class CoreCameraPlugin
       result.error("InvalidBytes", "bytes parameter is required", null);
       return;
     }
+    if (!MlKitFaceAnalyzer.isAvailable()) {
+      result.error(
+          "FACE_DETECTION_DISABLED",
+          "ML Kit face detection is disabled (coreCamera.faceDetection=none)",
+          null);
+      return;
+    }
 
     try {
-      Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-      if (bitmap == null) {
-        result.error("DecodeFailed", "Could not decode byte array into Bitmap", null);
-        return;
-      }
-
-      InputImage image = InputImage.fromBitmap(bitmap, 0);
-      MlKitFaceAnalyzer.detectFacesFromImage(
-          image,
-          image.getWidth(),
-          image.getHeight(),
+      MlKitFaceAnalyzer.detectFacesFromBytes(
+          bytes,
           new MlKitFaceAnalyzer.StaticAnalysisCallback() {
             @Override
             public void onSuccess(@NonNull List<Map<String, Object>> faces) {

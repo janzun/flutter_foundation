@@ -1,10 +1,17 @@
 package com.core.camera.analyzer;
 
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.media.Image;
+import android.net.Uri;
 import android.os.SystemClock;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
+import java.io.File;
+import java.io.IOException;
 import androidx.camera.core.ExperimentalGetImage;
 import androidx.camera.core.ImageProxy;
 import com.google.mlkit.vision.common.InputImage;
@@ -32,7 +39,51 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
   private static final long THROTTLE_INTERVAL_MS = 140L; // 约 7 FPS 丝滑实时检测
 
+  private static volatile Boolean mlKitAvailable;
   private static FaceDetector staticDetector;
+
+  /**
+   * 探测运行期是否包含 ML Kit Face Detection 依赖。
+   * 当宿主通过 coreCamera.faceDetection=none 关闭人脸检测时返回 false，避免触发 NoClassDefFoundError。
+   */
+  public static boolean isAvailable() {
+    Boolean cached = mlKitAvailable;
+    if (cached != null) {
+      return cached;
+    }
+    boolean available;
+    try {
+      Class.forName("com.google.mlkit.vision.face.FaceDetection");
+      available = true;
+    } catch (Throwable ignored) {
+      available = false;
+    }
+    mlKitAvailable = available;
+    return available;
+  }
+
+  public static void detectFacesFromFile(
+      @Nullable Context context,
+      @NonNull String filePath,
+      @NonNull final StaticAnalysisCallback callback) throws IOException {
+    File file = new File(filePath);
+    InputImage image =
+        context != null
+            ? InputImage.fromFilePath(context, Uri.fromFile(file))
+            : InputImage.fromBitmap(BitmapFactory.decodeFile(filePath), 0);
+    detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
+  }
+
+  public static void detectFacesFromBytes(
+      @NonNull byte[] bytes, @NonNull final StaticAnalysisCallback callback) {
+    Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+    if (bitmap == null) {
+      callback.onError(new IllegalArgumentException("Could not decode byte array into Bitmap"));
+      return;
+    }
+    InputImage image = InputImage.fromBitmap(bitmap, 0);
+    detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
+  }
 
   private final FaceDetector faceDetector;
   private final AtomicBoolean isProcessing = new AtomicBoolean(false);

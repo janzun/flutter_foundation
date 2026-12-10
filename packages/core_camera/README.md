@@ -3,8 +3,9 @@
 ## 1. 介绍
 高性能原生相机插件，专为视觉 AI 和极致抓拍体验打造。支持硬件级 **Zero-Shutter-Lag (ZSL) 零快门延迟秒拍**、原生 4:3 传感器满画幅对齐、原子级硬件 AF/AE 联动测光对焦，并内置零拷贝的原生视觉与人脸实时分析管道（Android ML Kit / iOS Vision），后台异步处理不阻塞 UI 渲染，同时支持离线图片/内存数据的人脸静态检测。
 
-## 2. 最新版本 Tag
-`camera@1.0.0`
+## 2. 最新版本 Tag 与支持平台
+- **最新 Tag**：`camera@1.1.0`
+- **支持平台**：`iOS / Android`（原生相机，不支持 Desktop / Web）
 
 ## 3. 接入方式
 在项目 `pubspec.yaml` 中通过 Git 形式引入：
@@ -14,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_camera
-      ref: camera@1.0.0
+      ref: camera@1.1.0
 ```
 
 ## 4. 必要配置
@@ -34,7 +35,54 @@ dependencies:
 <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 ```
 
-## 5. 完整 API 列表
+### 4.3 Android 人脸检测依赖模式与包体优化 (`coreCamera.faceDetection`)
+Android 端支持通过 Gradle 属性 `coreCamera.faceDetection` 按需控制 ML Kit 人脸检测依赖的打包方式，默认值为 `bundled`（100% 向后兼容）：
+
+| 模式 | 说明 | 适用场景 | 单架构 (arm64-v8a) 体积影响 |
+| :--- | :--- | :--- | ---: |
+| `bundled` *(默认)* | 内置 `com.google.mlkit:face-detection`，完全离线可用 | 国内无 GMS 机型 / 默认兼容 | ~11.8 MB |
+| `unbundled` | 使用 `play-services-mlkit-face-detection`，由 Google Play 服务按需下发模型 | **Google Play 渠道（强烈推荐）** | **~0.2 MB** |
+| `none` | `compileOnly` 仅编译期可见，不打入任何 ML Kit 依赖；运行期自动跳过人脸分析 | 仅复用相机原生能力、不需要人脸检测的项目 | **0 MB** |
+
+#### 接入方式（二选一）
+1. **在宿主 `android/gradle.properties` 中固定配置**：
+   ```properties
+   # 可选值: bundled (默认) | unbundled | none
+   coreCamera.faceDetection=unbundled
+   ```
+2. **在 CI / 打包命令中按渠道动态覆盖**：
+   ```bash
+   # Google Play 渠道（立减约 11.8 MB）
+   flutter build appbundle --release -PcoreCamera.faceDetection=unbundled
+
+   # 纯相机项目（0 字节 ML Kit 依赖）
+   flutter build apk --release -PcoreCamera.faceDetection=none
+   ```
+
+#### `unbundled` 模式下的 `AndroidManifest.xml` 预下载优化（推荐）
+启用 `coreCamera.faceDetection=unbundled` 时，建议在宿主 `android/app/src/main/AndroidManifest.xml` 的 `<application>` 节点内添加以下 `<meta-data>`，通知 Google Play 在安装 App 时自动预下载人脸模型，避免用户首次打开相机时等待模型下载：
+```xml
+<application ...>
+    <!-- 仅在使用 coreCamera.faceDetection=unbundled 时建议添加 -->
+    <meta-data
+        android:name="com.google.mlkit.vision.DEPENDENCIES"
+        android:value="face" />
+</application>
+```
+
+> **注意**：当配置为 `coreCamera.faceDetection=none` 时，相机预览、拍照、对焦、变焦、闪光灯等原生能力均不受影响；若业务层主动调用 `CoreCamera.detectFacesFromFile` / `detectFacesFromBytes`，将返回错误码 `FACE_DETECTION_DISABLED`，不会触发崩溃。
+
+## 5. 标准使用约束与极简接线范例 (Usage Contract)
+```dart
+// 仅 iOS / Android：初始化后预览 + 零快门延迟抓拍
+final controller = CoreCameraController();
+await controller.initialize();
+final photo = await controller.takePicture();
+```
+
+---
+
+## 6. 完整 API 列表
 
 ### 5.1 顶层入口类 `CoreCamera` & 顶层函数
 ```dart

@@ -45,9 +45,17 @@ android {
 
 dependencies {
     val cameraxVersion = "1.6.2"
+    val faceDetectionMode =
+        (rootProject.findProperty("coreCamera.faceDetection")?.toString()?.lowercase()) ?: "bundled"
+
     implementation("androidx.camera:camera-core:$cameraxVersion")
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("com.google.guava:guava:33.5.0-android")
-    implementation("com.google.mlkit:face-detection:16.1.7")
+
+    when (faceDetectionMode) {
+        "unbundled" -> implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
+        "none" -> compileOnly("com.google.mlkit:face-detection:16.1.7")
+        else -> implementation("com.google.mlkit:face-detection:16.1.7")
+    }
 }
