@@ -2,9 +2,10 @@
 
 Google 渠道专用认证实现包，封装 Android / Web 原生 Google Sign-In 一键授权并使用 `idToken` 交换 Supabase 会话，全自动与 `core_auth_base` 桥接。
 
-## 🏷️ 最新版本 Tag
+## 🏷️ 最新版本 Tag 与支持平台
 
-`auth_google@1.1.0`
+- **最新 Tag**：`auth_google@1.2.0`
+- **支持平台**：`Android / iOS / Web`（真实 `pubspec` 依赖名：`core_auth`）
 
 ## 📦 接入方式 (Installation)
 
@@ -16,7 +17,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_auth_google
-      ref: auth_google@1.1.0
+      ref: auth_google@1.2.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -79,6 +80,6 @@ final res = await Auth.signIn(); // 或 Auth.signInWithGoogle();
 
 if (res.isSuccess) {
   final UserData user = res.data!;
-  print('登录成功: ${user.displayName}, VIP: ${user.isVip}');
+  print('登录成功: ${user.displayName}, Pro: ${user.isPro}');
 }
 ```
