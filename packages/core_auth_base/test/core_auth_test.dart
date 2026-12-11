@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:core_auth_base/auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   group('AuthResult & Models Test', () {
@@ -81,6 +82,26 @@ void main() {
       expect(user.proTier, isNull);
       expect(user.pointsBalance, equals(0));
       expect(user.entitlements, isEmpty);
+    });
+  });
+
+  group('DefaultAuthService unimplemented OAuth fallback Test', () {
+    test('signInWithApple and signInWithGoogle return failure safely without throwing', () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-anon-key',
+      );
+      Auth.initialize(client: client, appId: 'test-app-id', debug: true);
+
+      final appleRes = await Auth.signInWithApple();
+      expect(appleRes.isFailure, isTrue);
+      expect(appleRes.code, equals(AuthErrorCode.oauthFailed));
+
+      final googleRes = await Auth.signInWithGoogle();
+      expect(googleRes.isFailure, isTrue);
+      expect(googleRes.code, equals(AuthErrorCode.oauthFailed));
+
+      client.dispose();
     });
   });
 }

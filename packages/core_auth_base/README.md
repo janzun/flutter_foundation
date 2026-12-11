@@ -5,17 +5,15 @@
 ## 🏷️ 最新版本 Tag 与支持平台
 
 - **最新 Tag**：`auth_base@1.2.0`
-- **支持平台**：`iOS / Android / macOS / Windows / Web`（纯抽象契约，禁 App 直连）
+- **支持平台**：`iOS / Android / macOS / Windows / Web`（纯 Dart + Supabase SDK，全平台可直接接入）
 
 ## 📦 接入方式 (Installation)
 
-> ⚠️ **重要规范**：
-> `core_auth_base` 属于**纯核心领域抽象与契约定义包**，**严禁在实际业务 App 中直接接入使用**。
-> - **宿主 App 端**：必须根据目标平台/渠道接入具体的实现包，如 `core_auth_apple`（iOS/macOS）或 `core_auth_google`（Android/Web），具体实现包会全量透传本包的所有模型与门面；
-> - **扩展开发者**：仅在需要扩展新渠道（如实现桌面端登录、微信/TikTok 登录、第三方 OAuth 适配器）时，作为内部依赖引入本包并继承 `BaseAuthService`。
+- **仅需匿名登录 / 邮箱 OTP 登录的业务 App**：可直接接入本包，无需引入原生 Apple / Google 依赖。
+- **需要原生 Apple / Google 登录的宿主 App**：请接入对应渠道实现包 [`core_auth_apple`](../core_auth_apple)（iOS/macOS）或 [`core_auth_google`](../core_auth_google)（Android/iOS/Web），渠道包会自动依赖并全量透传本包的所有模型与门面。
+- **扩展开发者**：需要扩展新渠道（如桌面端登录、微信/TikTok 登录、第三方 OAuth 适配器）时，引入本包并继承 `BaseAuthService`。
 
 ```yaml
-# 仅供渠道实现包的 pubspec.yaml 依赖，业务 App 严禁直接依赖
 dependencies:
   core_auth_base:
     git:
@@ -23,6 +21,18 @@ dependencies:
       path: packages/core_auth_base
       ref: auth_base@1.2.0
 ```
+
+## 🎯 能力边界说明 (Capabilities)
+
+接入 `core_auth_base`（通过 `Auth.initialize(...)` 默认注入 `DefaultAuthService`）后，**具备与不具备的能力如下**：
+
+- **✅ 具备的能力（开箱即用）**：
+  - **匿名登录**：`Auth.signInAnonymously()` 及默认登录入口 `Auth.signIn()`（内部直接走匿名登录）。
+  - **邮箱 OTP 验证码登录 / 免密注册**：`Auth.sendEmailOtp()` 发送 6 位验证码，`Auth.signInWithEmailOtp()` 完成校验与登录，并自动合并匿名期权益。
+  - **会话与中台档案生命周期**：`Auth.restoreSession()` 冷启动静默恢复会话、`Auth.refreshProfile()` / `Auth.refreshProfileWithRetry()` 刷新档案与权益、`Auth.signOut()` 退出登录，以及 `Auth.currentUser` / `Auth.userDataStream` 状态订阅。
+- **❌ 不具备的能力（安全降级，不会崩溃）**：
+  - **不包含原生 Sign in with Apple 与 Google Sign-In 实现**：`Auth.signInWithApple()` 与 `Auth.signInWithGoogle()` 在本包中仅为待渠道包重写的虚方法。
+  - **防崩溃兜底**：若在仅接入 `core_auth_base` 时调用 `Auth.signInWithApple()` 或 `Auth.signInWithGoogle()`，内部不会抛出异常或导致崩溃，而是安全返回 `AuthResult.failure(AuthErrorCode.oauthFailed, ...)`。如需这两项能力，请改接 `core_auth_apple` 或 `core_auth_google`。
 
 ## ⚙️ 必要配置 (Configuration)
 

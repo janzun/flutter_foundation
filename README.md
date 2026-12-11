@@ -11,7 +11,7 @@
 | **[`core_arch`](packages/core_arch)** | 架构基建：UDF MVVM、网络防御、0 权限沙盒 I/O、流式防 OOM 聚合备份、合规评分引导 | `arch@1.2.0` | 全平台 *(注：`FileUtil`/`BackupUtil`/`PathUtil` 仅 Native，Web 禁调)* |
 | **[`core_database`](packages/core_database)** | 结构化存储：基于 `isar_community` 的 NoSQL、代码优先 (Code-First)、跨表原子事务、防毁库安全快照还原 | `database@2.0.0` | iOS / Android / macOS / Windows *(不支持 Web)* |
 | **[`core_io`](packages/core_io)** | 跨端资产交互：原生相册选取/拍摄、文件另存为/下载、跨端流式 PickedFile | `io@1.0.1` | 全平台 (Mobile / Desktop / Web) |
-| **[`core_auth_base`](packages/core_auth_base)** | 统一身份基础抽象：`UserData`、`EntitlementInfo`、`Auth` 门面与 `BaseAuthService`（**禁 App 直连**） | `auth_base@1.2.0` | 全平台 *(纯抽象契约 / 禁直连)* |
+| **[`core_auth_base`](packages/core_auth_base)** | 统一身份底座：内置匿名登录、邮箱 OTP 登录与中台档案同步，提供 `Auth` 门面与 `BaseAuthService` | `auth_base@1.2.0` | 全平台 *(不含 Apple/Google 原生登录)* |
 | **[`core_auth_apple`](packages/core_auth_apple)** (`core_auth`) | Apple 渠道登录复用：iOS/macOS 原生 Apple 授权，全量透传 `core_auth_base` | `auth_apple@1.2.0` | iOS / macOS *(真实依赖名 `core_auth`)* |
 | **[`core_auth_google`](packages/core_auth_google)** (`core_auth`) | Google 渠道登录复用：Android/iOS/Web 原生 Google 授权，全量透传 `core_auth_base` | `auth_google@1.2.0` | Android / iOS / Web *(真实依赖名 `core_auth`)* |
 | **[`core_pay_base`](packages/core_pay_base)** | 统一支付基础抽象：`ProductInfo`、`Pay` 门面与 `BasePayService`（**禁 App 直连**） | `pay_base@1.3.0` | 全平台 *(纯抽象契约 / 禁直连)* |
