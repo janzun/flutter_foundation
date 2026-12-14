@@ -1,12 +1,12 @@
 # core_arch
 
-工业级 Flutter 基础架构核心底座，涵盖单向数据流 MVVM 架构、网络防御客户端、0 敏感权限安全沙盒文件管理、流式防 OOM 聚合备份、合规评分引导、响应式布局及通用扩展。
+工业级 Flutter 基础架构核心底座，涵盖单向数据流 MVVM 架构、网络防御客户端、0 敏感权限安全沙盒文件管理、合规评分引导、响应式布局及通用扩展。（*云端与整包备份能力已独立沉淀至 [`core_backup`](../core_backup)*）
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`arch@1.2.0`
+- **最新 Tag**：`arch@1.3.0`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`
-  - ⚠️ **局部平台限制**：`FileUtil`、`BackupUtil`、`PathUtil`、`FileDownloader` 依赖 `dart:io`，**仅支持 Native 端，Web 端严禁调用**；`BaseViewModel`、`Result`、`DioClient`、`SpUtil`、`ToastUtil`、`AdaptiveScaffold` 等支持全平台。
+  - ⚠️ **局部平台限制**：`FileUtil`、`PathUtil`、`FileDownloader` 依赖 `dart:io`，**仅支持 Native 端，Web 端严禁调用**；`BaseViewModel`、`Result`、`DioClient`、`SpUtil`、`ToastUtil`、`AdaptiveScaffold` 等支持全平台。
 
 ## 📦 接入方式 (Installation)
 
@@ -16,7 +16,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.2.0
+      ref: arch@1.3.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -112,7 +112,7 @@ class AppException implements Exception {
 enum ViewState { idle, loading, empty, error, success }
 ```
 
-### 2. 存储与多资产聚合备份
+### 2. 存储与沙盒文件工具
 
 ```dart
 /// 安全沙盒文件管理 (全量支持流式 Zip，防 OOM 峰值)
@@ -139,27 +139,6 @@ class FileUtil {
   static Future<Directory> unzipFile({required File zipFile, required String targetDirPath});
 }
 
-/// 全局多资产复合备份工具 (.bak 打包与提取)
-class BackupUtil {
-  /// 创建聚合备份 (汇集 manifest.json, 数据库快照, 命名空间隔离的多附件目录, KV 配置字典)
-  static Future<Result<File>> createBackup({
-    required String targetBackupFilePath,
-    File? databaseFile,
-    List<Directory>? attachmentDirs,
-    Map<String, dynamic>? kvData,
-    int schemaVersion = 1,
-    String? appVersion,
-    Map<String, dynamic>? extraMeta,
-  });
-
-  /// 解压并提取备份资产 (内置清单校验与版本兼容性检查)
-  static Future<Result<BackupExtractedData>> extractBackup({
-    required File backupFile,
-    required String targetExtractDir,
-    int? expectedMaxSchemaVersion,
-  });
-}
-
 /// 轻量级键值存储工具 (支持全量导出/导入闭环)
 class SpUtil {
   static Future<void> init();
@@ -177,7 +156,7 @@ class SpUtil {
   static Future<bool> remove(String key);
   static Future<bool> clear();
 
-  /// 导出全部配置 (直接对接 BackupUtil.createBackup kvData)
+  /// 导出全部配置
   static Map<String, dynamic> exportAll({Set<String>? excludeKeys});
 
   /// 从字典一键导入恢复配置 (自动处理 JSON List<dynamic> 类型擦除)

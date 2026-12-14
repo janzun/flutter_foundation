@@ -28,8 +28,6 @@ export 'responsive/responsive_layout.dart';
 export 'responsive/screen_type.dart';
 
 // Storage
-export 'storage/backup_util.dart'
-    if (dart.library.js_interop) 'storage/backup_util_stub.dart';
 export 'storage/file_util.dart'
     if (dart.library.js_interop) 'storage/file_util_stub.dart';
 export 'storage/path_util.dart'

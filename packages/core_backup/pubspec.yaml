@@ -1,0 +1,36 @@
+name: core_backup
+description: "Local-first & private cloud backup package supporting streaming .zip archive, SHA-256 verification, iCloud, Google Drive (drive.appdata), and iOS system backup exclusion."
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.7.0
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  archive: ^4.0.2
+  crypto: ^3.0.6
+  path: ^1.9.0
+  path_provider: ^2.1.5
+  shared_preferences: ^2.3.4
+  connectivity_plus: ^6.1.1
+  icloud_storage: ^2.2.0
+  google_sign_in: ^6.2.1
+  extension_google_sign_in_as_googleapis_auth: ^2.0.12
+  googleapis: ^13.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  http: ^1.2.0
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: CoreBackupPlugin
+      macos:
+        pluginClass: CoreBackupPlugin
