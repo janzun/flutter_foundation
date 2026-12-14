@@ -2,12 +2,14 @@ package com.core.camera;
 
 import android.app.Activity;
 import android.content.Context;
+import android.hardware.camera2.CameraCharacteristics;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Range;
 import android.util.Rational;
 import android.util.Size;
+import android.util.SizeF;
 import android.view.Display;
 import android.view.Surface;
 import android.view.WindowManager;
@@ -150,13 +152,16 @@ public class CameraXEngine {
                 continue;
               }
 
-              String cameraId = Camera2CameraInfo.from(info).getCameraId();
+              Camera2CameraInfo cam2Info = Camera2CameraInfo.from(info);
+              String cameraId = cam2Info.getCameraId();
               int sensorOrientation = info.getSensorRotationDegrees();
+              String lensType = resolveLensType(cam2Info);
 
-              Map<String, Object> map = new HashMap<>(4);
+              Map<String, Object> map = new HashMap<>(5);
               map.put("name", cameraId);
               map.put("lensDirection", lensDirection);
               map.put("sensorOrientation", sensorOrientation);
+              map.put("lensType", lensType);
               cameras.add(map);
             }
             result.success(cameras);
@@ -165,6 +170,32 @@ public class CameraXEngine {
           }
         },
         ContextCompat.getMainExecutor(ctx));
+  }
+
+  /** 根据物理焦距与传感器尺寸推算等效 35mm 焦段，区分超广角 / 广角 / 长焦镜头 */
+  @OptIn(markerClass = ExperimentalCamera2Interop.class)
+  @NonNull
+  private String resolveLensType(@NonNull Camera2CameraInfo cam2Info) {
+    try {
+      float[] focalLengths =
+          cam2Info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+      SizeF sensorSize =
+          cam2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+      if (focalLengths != null
+          && focalLengths.length > 0
+          && sensorSize != null
+          && sensorSize.getWidth() > 0f) {
+        // 35mm 全画幅宽度为 36mm
+        float eq35mm = focalLengths[0] * (36.0f / sensorSize.getWidth());
+        if (eq35mm < 21.0f) {
+          return "ultraWide";
+        } else if (eq35mm > 40.0f) {
+          return "telephoto";
+        }
+      }
+    } catch (Exception ignored) {
+    }
+    return "wide";
   }
 
   /** 初始化相机并绑定 Preview + ImageCapture (ZSL) + ImageAnalysis (多分析器 + 轨道A抽帧) */

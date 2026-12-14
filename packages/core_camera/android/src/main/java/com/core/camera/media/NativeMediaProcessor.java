@@ -70,7 +70,7 @@ public final class NativeMediaProcessor {
             new YuvImage(nv21, ImageFormat.NV21, imageProxy.getWidth(), imageProxy.getHeight(), null);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         yuvImage.compressToJpeg(
-            new Rect(0, 0, imageProxy.getWidth(), imageProxy.getHeight()), 95, out);
+            new Rect(0, 0, imageProxy.getWidth(), imageProxy.getHeight()), 100, out);
         byte[] jpegBytes = out.toByteArray();
         decoded = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.length);
       }
