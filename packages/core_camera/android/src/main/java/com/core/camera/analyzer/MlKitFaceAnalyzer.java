@@ -191,27 +191,33 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
   }
 
   @Override
-  @OptIn(markerClass = ExperimentalGetImage.class)
-  public void analyze(@NonNull ImageProxy imageProxy, @NonNull ResultCallback callback) {
-    if (isClosed || isPaused) {
-      imageProxy.close();
-      return;
+  public boolean canAnalyzeNow() {
+    if (isClosed || isPaused || isProcessing.get()) {
+      return false;
     }
-
     final long now = SystemClock.elapsedRealtime();
-    if (now - lastAnalyzeTimeMs < THROTTLE_INTERVAL_MS || !isProcessing.compareAndSet(false, true)) {
-      imageProxy.close();
+    return (now - lastAnalyzeTimeMs) >= THROTTLE_INTERVAL_MS;
+  }
+
+  @Override
+  @OptIn(markerClass = ExperimentalGetImage.class)
+  public void analyze(
+      @NonNull ImageProxy imageProxy,
+      @NonNull ResultCallback callback,
+      @NonNull Runnable onComplete) {
+    if (!canAnalyzeNow() || !isProcessing.compareAndSet(false, true)) {
+      onComplete.run();
       return;
     }
 
     final Image mediaImage = imageProxy.getImage();
     if (mediaImage == null) {
       isProcessing.set(false);
-      imageProxy.close();
+      onComplete.run();
       return;
     }
 
-    lastAnalyzeTimeMs = now;
+    lastAnalyzeTimeMs = SystemClock.elapsedRealtime();
     final int rotation = imageProxy.getImageInfo().getRotationDegrees();
     final int rawWidth = imageProxy.getWidth();
     final int rawHeight = imageProxy.getHeight();
@@ -229,7 +235,7 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
       inputImage = InputImage.fromMediaImage(mediaImage, rotation);
     } catch (Exception e) {
       isProcessing.set(false);
-      imageProxy.close();
+      onComplete.run();
       return;
     }
 
@@ -283,7 +289,8 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
                 callback.onFaceCenterForAutoFocus(normX, normY);
               }
 
-              Map<String, Object> payload = new HashMap<>(6);
+              Map<String, Object> payload = new HashMap<>(7);
+              payload.put("type", "face");
               payload.put("frameWidth", (double) uprightWidth);
               payload.put("frameHeight", (double) uprightHeight);
               payload.put("isAmbientDark", isAmbientDark);
@@ -295,7 +302,7 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
         .addOnCompleteListener(
             task -> {
               isProcessing.set(false);
-              imageProxy.close();
+              onComplete.run();
             });
   }
 

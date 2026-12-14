@@ -1,11 +1,20 @@
-# core_camera
+# core_camera (v2.0.0)
 
 ## 1. 介绍
-高性能原生相机插件，专为视觉 AI 和极致抓拍体验打造。支持硬件级 **Zero-Shutter-Lag (ZSL) 零快门延迟秒拍**、原生 4:3 传感器满画幅对齐、原子级硬件 AF/AE 联动测光对焦，并内置零拷贝的原生视觉与人脸实时分析管道（Android ML Kit / iOS Vision），后台异步处理不阻塞 UI 渲染，同时支持离线图片/内存数据的人脸静态检测。
+高性能跨端原生相机底座（Android CameraX + iOS AVFoundation），专为**极致抓拍体验、零发热实时视觉分析与全业务相机复用**打造。
 
-## 2. 最新版本 Tag 与支持平台
-- **最新 Tag**：`camera@1.1.0`
-- **支持平台**：`iOS / Android`（原生相机，不支持 Desktop / Web）
+核心特性：
+- **单会话全局互斥锁 (`CameraSessionGuard`)**：串行化会话初始化与销毁，彻底消灭跨页黑屏与双会话崩溃；支持 `pausePreview()` / `resumePreview()` 两级休眠。
+- **双轨抓拍流水线**：
+  - **轨道 A (`captureBurstFrame`)**：预览流瞬时抽帧，**~15–30ms** 零阻塞连拍。
+  - **轨道 B (`captureHighResZsl`)**：硬件级 **Zero-Shutter-Lag (ZSL)** 全分辨率高清拍照。
+- **原生后台媒体加工 (`CaptureProcessOptions` / `WatermarkConfig`)**：方向物理矫正、画幅裁剪（含 `1:1`）、双尺寸并发输出（主图 + 缩略图）、**自定义图片水印合成**全部在原生 IO 线程完成，Dart 层零大内存拷贝。
+- **防变形预览与可覆盖通用外壳 (`CoreCameraPreview` / `CoreCameraViewport`)**：内置 `4:3`、`16:9`、`1:1`、`fullScreen` 比例与 `BoxFit.cover` 等比自适应；默认对焦框、曝光滑块、双指对数变焦、快门闪光全部支持通过 Builder 覆盖，业务 UI 通过 `overlayBuilder` 外部自定义。
+- **插拔式零拷贝原生分析总线**：支持 `FaceAnalyzer`（人脸与环境光）与 `BarcodeAnalyzer`（连续多码扫描）动态多选开关；Android 端通过 Gradle 属性按需编译隔离（关闭时 **0 字节**依赖），iOS 端基于系统 `Vision.framework` 天然 **0 字节**包体增量。
+
+## 2. 版本与支持平台
+- **版本**：`2.0.0`（推荐 Tag：`camera@2.0.0`，兼容 1.x 基础构造与 `takePicture`）
+- **支持平台**：`iOS 13.0+ / Android minSdk 23+`（原生相机，不支持 Desktop / Web）
 
 ## 3. 接入方式
 在项目 `pubspec.yaml` 中通过 Git 形式引入：
@@ -15,226 +24,222 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_camera
-      ref: camera@1.1.0
+      ref: camera@2.0.0
 ```
 
 ## 4. 必要配置
 
 ### 4.1 iOS 配置 (`ios/Runner/Info.plist`)
-需要添加相机使用权限描述：
 ```xml
 <key>NSCameraUsageDescription</key>
 <string>需要访问您的相机以进行拍摄与视觉识别</string>
 ```
 
 ### 4.2 Android 配置 (`android/app/src/main/AndroidManifest.xml`)
-声明相机硬件与特性权限：
 ```xml
 <uses-permission android:name="android.permission.CAMERA" />
 <uses-feature android:name="android.hardware.camera" />
 <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 ```
 
-### 4.3 Android 人脸检测依赖模式与包体优化 (`coreCamera.faceDetection`)
-Android 端支持通过 Gradle 属性 `coreCamera.faceDetection` 按需控制 ML Kit 人脸检测依赖的打包方式，默认值为 `bundled`（100% 向后兼容）：
+### 4.3 Android 分析器按需编译与 0 字节包体裁剪 (`gradle.properties`)
+`core_camera` 支持通过宿主 `android/gradle.properties` 或 CI 构建参数独立控制各个 ML Kit 分析器的打包方式，**关闭时采用 `compileOnly`，0 字节打入 APK/AAB**：
 
-| 模式 | 说明 | 适用场景 | 单架构 (arm64-v8a) 体积影响 |
-| :--- | :--- | :--- | ---: |
-| `bundled` *(默认)* | 内置 `com.google.mlkit:face-detection`，完全离线可用 | 国内无 GMS 机型 / 默认兼容 | ~11.8 MB |
-| `unbundled` | 使用 `play-services-mlkit-face-detection`，由 Google Play 服务按需下发模型 | **Google Play 渠道（强烈推荐）** | **~0.2 MB** |
-| `none` | `compileOnly` 仅编译期可见，不打入任何 ML Kit 依赖；运行期自动跳过人脸分析 | 仅复用相机原生能力、不需要人脸检测的项目 | **0 MB** |
+| Gradle 属性 | 可选值 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `coreCamera.faceDetection` | `bundled` \| `unbundled` \| `none` | `bundled` | 人脸与关键点检测 |
+| `coreCamera.barcodeScanning` | `none` \| `bundled` \| `unbundled` | `none` | 连续多码/二维码扫描 |
 
-#### 接入方式（二选一）
-1. **在宿主 `android/gradle.properties` 中固定配置**：
-   ```properties
-   # 可选值: bundled (默认) | unbundled | none
-   coreCamera.faceDetection=unbundled
-   ```
-2. **在 CI / 打包命令中按渠道动态覆盖**：
-   ```bash
-   # Google Play 渠道（立减约 11.8 MB）
-   flutter build appbundle --release -PcoreCamera.faceDetection=unbundled
+- `bundled`：内置离线模型，国内无 GMS 机型可用（人脸 ~11.8MB，扫码 ~2.4MB）。
+- `unbundled`：Google Play 服务按需下发模型（仅 ~0.2MB，推荐出海/GP 渠道）。
+- `none`：**0 字节依赖**，运行期调用对应能力自动安全跳过或返回 `*_DISABLED`。
 
-   # 纯相机项目（0 字节 ML Kit 依赖）
-   flutter build apk --release -PcoreCamera.faceDetection=none
-   ```
+#### 配置示例 (`android/gradle.properties`)
+```properties
+# 示例 1：纯相机 / 巡检拍照 App（零 ML 体积）
+coreCamera.faceDetection=none
+coreCamera.barcodeScanning=none
 
-#### `unbundled` 模式下的 `AndroidManifest.xml` 预下载优化（推荐）
-启用 `coreCamera.faceDetection=unbundled` 时，建议在宿主 `android/app/src/main/AndroidManifest.xml` 的 `<application>` 节点内添加以下 `<meta-data>`，通知 Google Play 在安装 App 时自动预下载人脸模型，避免用户首次打开相机时等待模型下载：
-```xml
-<application ...>
-    <!-- 仅在使用 coreCamera.faceDetection=unbundled 时建议添加 -->
-    <meta-data
-        android:name="com.google.mlkit.vision.DEPENDENCIES"
-        android:value="face" />
-</application>
+# 示例 2：扫码 + 盘点 App（Google Play 渠道）
+coreCamera.faceDetection=none
+coreCamera.barcodeScanning=unbundled
 ```
 
-> **注意**：当配置为 `coreCamera.faceDetection=none` 时，相机预览、拍照、对焦、变焦、闪光灯等原生能力均不受影响；若业务层主动调用 `CoreCamera.detectFacesFromFile` / `detectFacesFromBytes`，将返回错误码 `FACE_DETECTION_DISABLED`，不会触发崩溃。
-
-## 5. 标准使用约束与极简接线范例 (Usage Contract)
-```dart
-// 仅 iOS / Android：初始化后预览 + 零快门延迟抓拍
-final controller = CoreCameraController();
-await controller.initialize();
-final photo = await controller.takePicture();
+若任一能力使用了 `unbundled` 模式，建议在 `AndroidManifest.xml` 的 `<application>` 内添加预下载声明：
+```xml
+<meta-data
+    android:name="com.google.mlkit.vision.DEPENDENCIES"
+    android:value="face,barcode" />
 ```
 
 ---
 
-## 6. 完整 API 列表
+## 5. 快速上手范例
 
-### 5.1 顶层入口类 `CoreCamera` & 顶层函数
+### 5.1 权限检查与控制器初始化
 ```dart
-/// 硬件探测与静态图像人脸检测
-abstract final class CoreCamera {
-  /// 查询当前设备所有物理摄像头
-  static Future<List<CameraDescription>> availableCameras();
-
-  /// 本地文件静态人脸检测（自动按面积从大到小排序）
-  static Future<List<DetectedFace>> detectFacesFromFile(String filePath);
-
-  /// 内存图片字节数据静态人脸检测
-  static Future<List<DetectedFace>> detectFacesFromBytes(Uint8List bytes);
+// 1. 权限状态机
+var status = await CoreCamera.checkPermission();
+if (status != CameraPermissionStatus.granted) {
+  status = await CoreCamera.requestPermission();
+  if (status == CameraPermissionStatus.permanentlyDenied) {
+    await CoreCamera.openAppSettings();
+    return;
+  }
 }
 
-/// 兼容官方接口风格的顶层函数
-Future<List<CameraDescription>> availableCameras();
+// 2. 选择摄像头并初始化 (2.0 推荐构造函数)
+final cameras = await CoreCamera.availableCameras();
+final backCam = cameras.firstWhere((c) => c.lensDirection == CameraLensDirection.back);
+
+final controller = CameraController.v2(
+  backCam,
+  aspectRatio: CameraAspectRatio.ratio4_3,
+  analyzers: {AnalyzerType.barcodeScanning}, // 按需开启分析器
+  enableBurstCapture: true,
+);
+await controller.initialize();
 ```
 
-### 5.2 相机控制器 `CameraController`
+### 5.2 取景器外壳与业务自定义叠加层
+```dart
+CoreCameraViewport(
+  controller: controller,
+  // 可选：覆盖默认对焦框 / 曝光滑块 / 快门闪光
+  // focusIndicatorBuilder: (context, state) => MyFocusBox(state),
+  overlayBuilder: (context, viewportSize) {
+    return StreamBuilder<BarcodeAnalysisEvent>(
+      stream: controller.barcodeAnalysisStream,
+      builder: (context, snapshot) {
+        final mapper = CoordinateMapper(
+          frameSize: Size(
+            snapshot.data?.frameWidth ?? 480,
+            snapshot.data?.frameHeight ?? 640,
+          ),
+          viewportSize: viewportSize,
+        );
+        // 使用 mapper.mapNormalizedRect(barcode.normalizedBox) 绘制业务 AR 框
+        return const SizedBox.shrink();
+      },
+    );
+  },
+)
+```
+
+### 5.3 双轨抓拍与自定义图片水印
+```dart
+// 轨道 A：~15-30ms 极速连拍 + 1200px 主图 + 400px 缩略图 + 自定义透明 PNG 水印
+final burstResult = await controller.capture(
+  track: CaptureTrack.burstPreviewFrame,
+  options: CaptureProcessOptions.burstArchive(
+    watermark: WatermarkConfig(
+      imageBytes: customWatermarkPngBytes, // 或 imagePath: '/path/to/logo.png'
+      alignment: WatermarkAlignment.bottomRight,
+      widthFraction: 0.28,
+      opacity: 0.9,
+    ),
+  ),
+);
+
+// 轨道 B：全分辨率硬件 ZSL 高清拍照
+final highResResult = await controller.capture(
+  track: CaptureTrack.highResZsl,
+  options: const CaptureProcessOptions.fullResolution(),
+);
+```
+
+---
+
+## 6. 完整 API 参考
+
+### 6.1 顶层入口 `CoreCamera` & `CameraSessionGuard`
+```dart
+abstract final class CoreCamera {
+  static Future<List<CameraDescription>> availableCameras();
+  static Future<CameraPermissionStatus> checkPermission();
+  static Future<CameraPermissionStatus> requestPermission();
+  static Future<bool> openAppSettings();
+  static Future<List<DetectedFace>> detectFacesFromFile(String filePath);
+  static Future<List<DetectedFace>> detectFacesFromBytes(Uint8List bytes);
+}
+```
+
+### 6.2 控制器 `CameraController`
 ```dart
 class CameraController extends ValueNotifier<CameraValue> {
-  final CameraDescription description;
-  final ResolutionPreset resolutionPreset;
-  final CameraAspectRatio aspectRatio;
-  final bool enableAudio;
-  final AnalyzerMode analyzerMode;
-  final bool enableFaceAutoFocus;
-
-  CameraController(
-    CameraDescription description, [
-    ResolutionPreset resolutionPreset = ResolutionPreset.max,
-  ]);
-
-  CameraController.custom(
+  // 2.0 推荐构造函数
+  CameraController.v2(
     CameraDescription description, {
     ResolutionPreset resolutionPreset = ResolutionPreset.max,
     CameraAspectRatio aspectRatio = CameraAspectRatio.ratio4_3,
     bool enableAudio = false,
-    AnalyzerMode analyzerMode = AnalyzerMode.faceDetection,
+    Set<AnalyzerType> analyzers = const {},
     bool enableFaceAutoFocus = true,
+    bool enableBurstCapture = true,
   });
 
-  int get textureId;
-  Stream<FaceAnalysisEvent> get faceAnalysisStream;
+  // 1.x 兼容构造函数
+  CameraController(CameraDescription description, [ResolutionPreset resolutionPreset = ResolutionPreset.max]);
+  CameraController.custom(CameraDescription description, {...});
 
+  // 实时零拷贝分析流
+  Stream<FaceAnalysisEvent> get faceAnalysisStream;
+  Stream<BarcodeAnalysisEvent> get barcodeAnalysisStream;
+
+  // 生命周期与休眠
   Future<void> initialize();
+  Future<void> pausePreview();
+  Future<void> resumePreview();
   Future<void> pauseAnalysis();
   Future<void> resumeAnalysis();
-  Future<void> setAnalyzerMode(AnalyzerMode mode);
-  Future<XFile> takePicture();
+  Future<void> setAnalyzers(Set<AnalyzerType> nextAnalyzers);
+  Future<void> dispose();
+
+  // 能力探测与双轨抓拍
+  Future<CameraCapabilities> getCapabilities();
+  Future<CaptureResult> capture({CaptureTrack track = CaptureTrack.highResZsl, CaptureProcessOptions? options});
+  Future<CaptureResult> captureBurstFrame([CaptureProcessOptions? options]);
+  Future<CaptureResult> captureHighResZsl([CaptureProcessOptions? options]);
+  Future<XFile> takePicture(); // 1.x 兼容
+
+  // 硬件控制
   Future<void> setFocusAndExposurePoint(Offset point);
-  Future<void> setFocusPoint(Offset? point);
-  Future<void> setExposurePoint(Offset? point);
-  Future<void> setFlashMode(FlashMode mode);
   Future<void> setFocusMode(FocusMode mode);
   Future<void> setExposureMode(ExposureMode mode);
+  Future<void> setExposureOffset(double offset);
+  Future<void> setFlashMode(FlashMode mode);
   Future<void> setZoomLevel(double zoom);
-  @override
-  Future<void> dispose();
 }
 ```
 
-### 5.3 纹理预览组件 `CameraPreview`
+### 6.3 预览与通用取景器组件
+- **`CoreCameraPreview`**（别名 `CameraPreview`）：纯防变形纹理组件，自动根据 `CameraAspectRatio`（`ratio4_3` / `ratio16_9` / `ratio1_1` / `fullScreen`）与 `BoxFit.cover` 等比裁剪。
+- **`CoreCameraViewport`**：通用可定制取景器外壳，内置双指对数变焦、点击对焦框、曝光滑动条与快门闪光反馈，全部支持 Builder 覆盖：
+  - `focusIndicatorBuilder`
+  - `exposureSliderBuilder`
+  - `shutterFlashBuilder`
+  - `overlayBuilder(BuildContext context, Size viewportSize)`
+
+### 6.4 坐标映射器 `CoordinateMapper`
 ```dart
-class CameraPreview extends StatelessWidget {
-  final CameraController controller;
-  final Widget? child;
-
-  const CameraPreview(
-    this.controller, {
-    super.key,
-    this.child,
-  });
-
-  @override
-  Widget build(BuildContext context);
-}
+const mapper = CoordinateMapper(
+  frameSize: Size(480, 640),     // 分析事件中的 frameWidth / frameHeight
+  viewportSize: viewportSize,    // CoreCameraViewport overlayBuilder 回调的尺寸
+  fit: BoxFit.cover,
+  mirrorHorizontally: false,
+);
+final Rect screenRect = mapper.mapNormalizedRect(normalizedBox);
+final Offset screenPoint = mapper.mapNormalizedPoint(normalizedPoint);
 ```
 
-### 5.4 状态快照 `CameraValue`
-```dart
-class CameraValue {
-  final bool isInitialized;
-  final bool isTakingPicture;
-  final Size? previewSize;
-  final FlashMode flashMode;
-  final FocusMode focusMode;
-  final ExposureMode exposureMode;
-  final DeviceOrientation deviceOrientation;
-  final CameraDescription description;
-  final int textureId;
-  final bool handlesCropAndRotation;
-  final String? errorDescription;
-
-  double get aspectRatio;
-  double get portraitAspectRatio;
-
-  CameraValue copyWith({...});
-}
-```
-
-### 5.5 类型与枚举
-```dart
-enum CameraLensDirection { front, back, external }
-enum FlashMode { off, auto, always, torch }
-enum FocusMode { auto, locked }
-enum ExposureMode { auto, locked }
-enum ResolutionPreset { low, medium, high, veryHigh, ultraHigh, max }
-enum CameraAspectRatio { ratio4_3, ratio16_9 }
-enum AnalyzerMode { none, faceDetection }
-
-class CameraDescription {
-  final String name;
-  final CameraLensDirection lensDirection;
-  final int sensorOrientation;
-}
-
-class CameraException implements Exception {
-  final String code;
-  final String? description;
-}
-```
-
-### 5.6 视觉与人脸事件模型
-```dart
-class FaceAnalysisEvent {
-  final List<DetectedFace> faces;
-  final double? ambientLightLux;
-  final int sensorWidth;
-  final int sensorHeight;
-  final int orientation;
-  final int timestampMs;
-
-  DetectedFace? get primaryFace;
-}
-
-class DetectedFace {
-  final Rect boundingBox;
-  final Rect normalizedBox;
-  final double headEulerAngleX;
-  final double headEulerAngleY;
-  final double headEulerAngleZ;
-  final double? leftEyeOpenProbability;
-  final double? rightEyeOpenProbability;
-  final double? smilingProbability;
-  final int? trackingId;
-  final double? eyeY;
-  final double? chinY;
-  final double? leftEyeX;
-  final double? leftEyeY;
-  final double? rightEyeX;
-  final double? rightEyeY;
-}
-```
+### 6.5 核心数据类型
+- `CameraAspectRatio`: `ratio4_3`, `ratio16_9`, `ratio1_1`, `fullScreen`
+- `AnalyzerType`: `faceDetection`, `barcodeScanning`
+- `CaptureTrack`: `burstPreviewFrame`, `highResZsl`
+- `CameraPermissionStatus`: `granted`, `denied`, `permanentlyDenied`
+- `CameraCapabilities`: `minZoom`, `maxZoom`, `minExposureOffset`, `maxExposureOffset`, `exposureStep`, `hasFlash`, `hasTorch`, `isZslSupported`, `supportedAnalyzers`
+- `CaptureProcessOptions`: `archiveMaxSide`, `thumbnailMaxSide`, `quality`, `format` (`jpeg` | `webp`), `cropToAspectRatio`, `watermark` (`WatermarkConfig`)
+- `WatermarkConfig`: `imagePath`, `imageBytes`, `alignment`, `widthFraction`, `marginFraction`, `opacity`, `applyToThumbnail`
+- `CaptureResult`: `mainPath`, `thumbnailPath`, `width`, `height`, `mainFile`, `thumbnailFile`
+- `FaceAnalysisEvent` / `DetectedFace`
+- `BarcodeAnalysisEvent` / `DetectedBarcode`

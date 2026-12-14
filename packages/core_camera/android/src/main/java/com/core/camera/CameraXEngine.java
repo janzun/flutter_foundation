@@ -5,6 +5,8 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Range;
+import android.util.Rational;
 import android.util.Size;
 import android.view.Display;
 import android.view.Surface;
@@ -19,23 +21,27 @@ import androidx.camera.core.CameraInfo;
 import androidx.camera.core.CameraSelector;
 import androidx.camera.core.DisplayOrientedMeteringPointFactory;
 import androidx.camera.core.ExperimentalZeroShutterLag;
+import androidx.camera.core.ExposureState;
 import androidx.camera.core.FocusMeteringAction;
 import androidx.camera.core.ImageAnalysis;
 import androidx.camera.core.ImageCapture;
 import androidx.camera.core.ImageCaptureException;
+import androidx.camera.core.ImageProxy;
 import androidx.camera.core.MeteringPoint;
 import androidx.camera.core.Preview;
 import androidx.camera.core.ResolutionInfo;
-import androidx.camera.core.SurfaceRequest;
 import androidx.camera.core.UseCase;
+import androidx.camera.core.ZoomState;
 import androidx.camera.core.resolutionselector.AspectRatioStrategy;
 import androidx.camera.core.resolutionselector.ResolutionSelector;
 import androidx.camera.core.resolutionselector.ResolutionStrategy;
 import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.LifecycleOwner;
+import com.core.camera.analyzer.MlKitBarcodeAnalyzer;
 import com.core.camera.analyzer.MlKitFaceAnalyzer;
 import com.core.camera.analyzer.NativeFrameAnalyzer;
+import com.core.camera.media.NativeMediaProcessor;
 import com.google.common.util.concurrent.ListenableFuture;
 import io.flutter.plugin.common.MethodChannel;
 import io.flutter.view.TextureRegistry;
@@ -44,20 +50,26 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 原生高性能 CameraX 引擎。
+ * 原生高性能 CameraX 引擎 (2.0.0)。
  *
  * <p>核心特性：
- * 1. 原生 4:3 画幅传感器直出（100% 物理像素保留，消除 16:9 裁剪与数码放大模糊）
- * 2. ZSL 零快门延迟秒拍 (< 80ms) + 独立 IO 线程高速写盘
- * 3. 原子级 AF/AE 硬件对焦测光 + 智能人脸自动追焦
- * 4. 独立 640x480 后台零拷贝分析管道
+ * 1. 多比例传感直出（4:3 / 16:9 / 1:1 / fullScreen）
+ * 2. 双轨抓拍：轨道 A 预览流瞬时抽帧 (~15-30ms) + 轨道 B 硬件 ZSL 高清拍照
+ * 3. 原生后台 IO 线程媒体加工（旋转、裁剪、双尺寸压缩、自定义图片水印）
+ * 4. 插拔式零拷贝多分析器总线（人脸 + 多码扫描，按需编译 0 冗余依赖）
  */
 public class CameraXEngine {
   private final Context applicationContext;
@@ -73,15 +85,31 @@ public class CameraXEngine {
   @Nullable private ImageCapture imageCapture;
   @Nullable private ImageAnalysis imageAnalysis;
   @Nullable private TextureRegistry.SurfaceProducer surfaceProducer;
-  @Nullable private NativeFrameAnalyzer frameAnalyzer;
   @Nullable private NativeFrameAnalyzer.ResultCallback analysisResultListener;
 
+  private final List<NativeFrameAnalyzer> activeAnalyzers = new CopyOnWriteArrayList<>();
+  private final AtomicReference<BurstRequest> pendingBurstRequest = new AtomicReference<>(null);
+  private final AtomicBoolean isPreviewPaused = new AtomicBoolean(false);
+
+  private String currentAspectRatioStr = "4:3";
   private boolean isFrontFacing = false;
   private boolean enableFaceAutoFocus = true;
+  private boolean enableBurstCapture = true;
+  private boolean isZslSupported = false;
   private long lastManualFocusTimeMs = 0L;
   private long lastAutoFaceFocusTimeMs = 0L;
   private float lastFocusedFaceX = -1f;
   private float lastFocusedFaceY = -1f;
+
+  private static final class BurstRequest {
+    final MethodChannel.Result result;
+    @Nullable final Map<String, Object> options;
+
+    BurstRequest(@NonNull MethodChannel.Result result, @Nullable Map<String, Object> options) {
+      this.result = result;
+      this.options = options;
+    }
+  }
 
   public CameraXEngine(
       @NonNull Context applicationContext, @NonNull TextureRegistry textureRegistry) {
@@ -139,7 +167,7 @@ public class CameraXEngine {
         ContextCompat.getMainExecutor(ctx));
   }
 
-  /** 初始化相机并绑定 Preview + ImageCapture (ZSL) + ImageAnalysis (640x480 零拷贝) */
+  /** 初始化相机并绑定 Preview + ImageCapture (ZSL) + ImageAnalysis (多分析器 + 轨道A抽帧) */
   @OptIn(
       markerClass = {
         ExperimentalCamera2Interop.class,
@@ -149,8 +177,9 @@ public class CameraXEngine {
       @NonNull String cameraName,
       @NonNull String lensDirection,
       @NonNull String aspectRatioStr,
-      @NonNull String analyzerMode,
+      @NonNull List<String> analyzerNames,
       boolean enableFaceAutoFocus,
+      boolean enableBurstCapture,
       @NonNull MethodChannel.Result result) {
     if (!(activity instanceof LifecycleOwner)) {
       result.error("NoLifecycleOwner", "Activity is not a LifecycleOwner", null);
@@ -158,7 +187,10 @@ public class CameraXEngine {
     }
 
     this.isFrontFacing = "front".equalsIgnoreCase(lensDirection);
+    this.currentAspectRatioStr = aspectRatioStr;
     this.enableFaceAutoFocus = enableFaceAutoFocus;
+    this.enableBurstCapture = enableBurstCapture;
+    this.isPreviewPaused.set(false);
     this.lastFocusedFaceX = -1f;
     this.lastFocusedFaceY = -1f;
 
@@ -172,10 +204,8 @@ public class CameraXEngine {
             ProcessCameraProvider provider = future.get();
             this.cameraProvider = provider;
 
-            // 1. 清理上一次会话（保留或复用 SurfaceProducer 以避免闪烁）
             cleanupCameraSessionOnly();
 
-            // 2. 匹配目标摄像头 CameraInfo 与 CameraSelector
             CameraInfo matchedInfo = null;
             for (CameraInfo info : provider.getAvailableCameraInfos()) {
               String id = Camera2CameraInfo.from(info).getCameraId();
@@ -191,12 +221,10 @@ public class CameraXEngine {
               cameraSelector =
                   new CameraSelector.Builder()
                       .addCameraFilter(
-                          infos -> {
-                            if (infos.contains(targetInfo)) {
-                              return Collections.singletonList(targetInfo);
-                            }
-                            return infos;
-                          })
+                          infos ->
+                              infos.contains(targetInfo)
+                                  ? Collections.singletonList(targetInfo)
+                                  : infos)
                       .build();
             } else {
               cameraSelector =
@@ -205,19 +233,21 @@ public class CameraXEngine {
                       : CameraSelector.DEFAULT_BACK_CAMERA;
             }
 
-            // 3. 画幅策略：默认采用传感器原生 4:3 画幅，100% 保留物理像素
+            // 16:9 走 16:9 策略；4:3 / 1:1 / fullScreen 均走传感器原生 4:3 画幅以保留最大物理像素
             final AspectRatioStrategy aspectRatioStrategy =
                 "16:9".equals(aspectRatioStr)
                     ? AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
                     : AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY;
 
-            // 4. 构建高清 Preview (1440x1080 4:3)
+            // Preview (1440x1080 4:3 或 1920x1080 16:9)
+            Size targetPreviewSize =
+                "16:9".equals(aspectRatioStr) ? new Size(1920, 1080) : new Size(1440, 1080);
             ResolutionSelector previewResolutionSelector =
                 new ResolutionSelector.Builder()
                     .setAspectRatioStrategy(aspectRatioStrategy)
                     .setResolutionStrategy(
                         new ResolutionStrategy(
-                            new Size(1440, 1080),
+                            targetPreviewSize,
                             ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                     .build();
 
@@ -230,10 +260,10 @@ public class CameraXEngine {
             surfaceProducer = textureRegistry.createSurfaceProducer();
             attachSurfaceProducer(preview, surfaceProducer);
 
-            // 5. 构建极速超清 ImageCapture (ZSL 零快门延迟 + 传感器最高 4:3 分辨率)
-            boolean zslSupported = matchedInfo != null && matchedInfo.isZslSupported();
+            // ImageCapture (ZSL)
+            this.isZslSupported = matchedInfo != null && matchedInfo.isZslSupported();
             int captureMode =
-                zslSupported
+                this.isZslSupported
                     ? ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG
                     : ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY;
 
@@ -253,14 +283,13 @@ public class CameraXEngine {
                     .setTargetRotation(Surface.ROTATION_0)
                     .build();
 
-            // 6. 构建独立 640x480 零拷贝 ImageAnalysis
-            setupAnalyzer(analyzerMode, aspectRatioStrategy);
+            // ImageAnalysis (多分析器 + 轨道 A 瞬时抽帧)
+            setupAnalyzers(analyzerNames, aspectRatioStrategy);
 
-            // 7. 绑定生命周期（含硬件分级降级兜底，兼容所有旧款 LEGACY 机型）
             try {
               bindUseCases(provider, lifecycleOwner, cameraSelector);
             } catch (IllegalArgumentException e) {
-              // 极少数 LEGACY 芯片不支持三路流下开启 HIGHEST_AVAILABLE_STRATEGY，自动降级为标准高分 4:3 (2560x1920)
+              // LEGACY 机型三路流降级兜底
               ResolutionSelector fallbackCaptureSelector =
                   new ResolutionSelector.Builder()
                       .setAspectRatioStrategy(aspectRatioStrategy)
@@ -279,10 +308,9 @@ public class CameraXEngine {
               bindUseCases(provider, lifecycleOwner, cameraSelector);
             }
 
-            // 8. 提取预览分辨率与传感器方向返回给 Flutter
             ResolutionInfo resInfo = preview.getResolutionInfo();
-            double previewWidth = 1440.0;
-            double previewHeight = 1080.0;
+            double previewWidth = targetPreviewSize.getWidth();
+            double previewHeight = targetPreviewSize.getHeight();
             if (resInfo != null) {
               previewWidth = resInfo.getResolution().getWidth();
               previewHeight = resInfo.getResolution().getHeight();
@@ -307,20 +335,27 @@ public class CameraXEngine {
         ContextCompat.getMainExecutor(ctx));
   }
 
-  private void setupAnalyzer(
-      @NonNull String analyzerMode, @NonNull AspectRatioStrategy aspectRatioStrategy) {
-    if ("none".equalsIgnoreCase(analyzerMode)) {
+  private void setupAnalyzers(
+      @NonNull List<String> analyzerNames, @NonNull AspectRatioStrategy aspectRatioStrategy) {
+    rebuildAnalyzers(analyzerNames);
+
+    if (activeAnalyzers.isEmpty() && !enableBurstCapture) {
       imageAnalysis = null;
       return;
     }
+
+    // 开启轨道 A 连拍抽帧时采用 1440x1080 保证 1200px 归档清晰度；纯分析模式使用 640x480 最低功耗
+    Size analysisSize =
+        enableBurstCapture
+            ? ("16:9".equals(currentAspectRatioStr) ? new Size(1920, 1080) : new Size(1440, 1080))
+            : new Size(640, 480);
 
     ResolutionSelector analysisSelector =
         new ResolutionSelector.Builder()
             .setAspectRatioStrategy(aspectRatioStrategy)
             .setResolutionStrategy(
                 new ResolutionStrategy(
-                    new Size(640, 480),
-                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                    analysisSize, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
             .build();
 
     imageAnalysis =
@@ -331,35 +366,99 @@ public class CameraXEngine {
             .setTargetRotation(Surface.ROTATION_0)
             .build();
 
-    if ("faceDetection".equalsIgnoreCase(analyzerMode) && MlKitFaceAnalyzer.isAvailable()) {
-      frameAnalyzer = new MlKitFaceAnalyzer();
-      imageAnalysis.setAnalyzer(
-          analysisExecutor,
-          imageProxy -> {
-            NativeFrameAnalyzer currentAnalyzer = frameAnalyzer;
-            if (currentAnalyzer == null) {
-              imageProxy.close();
-              return;
-            }
-            currentAnalyzer.analyze(
-                imageProxy,
-                new NativeFrameAnalyzer.ResultCallback() {
-                  @Override
-                  public void onAnalysisResult(@NonNull Map<String, Object> resultData) {
-                    mainHandler.post(
-                        () -> {
-                          if (analysisResultListener != null) {
-                            analysisResultListener.onAnalysisResult(resultData);
-                          }
-                        });
-                  }
+    imageAnalysis.setAnalyzer(analysisExecutor, this::dispatchAnalysisFrame);
+  }
 
-                  @Override
-                  public void onFaceCenterForAutoFocus(float normX, float normY) {
-                    triggerSmartFaceAutoFocus(normX, normY);
+  private void rebuildAnalyzers(@NonNull List<String> analyzerNames) {
+    for (NativeFrameAnalyzer analyzer : activeAnalyzers) {
+      analyzer.close();
+    }
+    activeAnalyzers.clear();
+
+    Set<String> requested = new HashSet<>();
+    for (String name : analyzerNames) {
+      if (name != null) requested.add(name);
+    }
+
+    if (requested.contains("faceDetection") && MlKitFaceAnalyzer.isAvailable()) {
+      activeAnalyzers.add(new MlKitFaceAnalyzer());
+    }
+    if (requested.contains("barcodeScanning") && MlKitBarcodeAnalyzer.isAvailable()) {
+      activeAnalyzers.add(new MlKitBarcodeAnalyzer());
+    }
+  }
+
+  /** 动态更新已启用的分析器集合 */
+  public void setAnalyzers(@NonNull List<String> analyzerNames) {
+    rebuildAnalyzers(analyzerNames);
+  }
+
+  private void dispatchAnalysisFrame(@NonNull ImageProxy imageProxy) {
+    // 1. 优先响应轨道 A 瞬时抽帧请求（直接转交 IO 线程，零阻塞）
+    BurstRequest burst = pendingBurstRequest.getAndSet(null);
+    if (burst != null) {
+      ioExecutor.execute(
+          () -> {
+            try {
+              Map<String, Object> processed =
+                  NativeMediaProcessor.processImageProxy(
+                      applicationContext, imageProxy, currentAspectRatioStr, burst.options);
+              mainHandler.post(() -> burst.result.success(processed));
+            } catch (Exception e) {
+              mainHandler.post(
+                  () -> burst.result.error("BurstCaptureError", e.getMessage(), null));
+            }
+          });
+      return;
+    }
+
+    if (isPreviewPaused.get() || activeAnalyzers.isEmpty()) {
+      imageProxy.close();
+      return;
+    }
+
+    // 2. 筛选当前满足节流和空闲条件的分析器
+    List<NativeFrameAnalyzer> ready = new ArrayList<>(activeAnalyzers.size());
+    for (NativeFrameAnalyzer analyzer : activeAnalyzers) {
+      if (analyzer.canAnalyzeNow()) {
+        ready.add(analyzer);
+      }
+    }
+
+    if (ready.isEmpty()) {
+      imageProxy.close();
+      return;
+    }
+
+    // 3. 引用计数协调多个异步分析器安全归还同一硬件 ImageProxy
+    final AtomicInteger pending = new AtomicInteger(ready.size());
+    final Runnable onComplete =
+        () -> {
+          if (pending.decrementAndGet() == 0) {
+            imageProxy.close();
+          }
+        };
+
+    final NativeFrameAnalyzer.ResultCallback wrappedCallback =
+        new NativeFrameAnalyzer.ResultCallback() {
+          @Override
+          public void onAnalysisResult(@NonNull Map<String, Object> resultData) {
+            mainHandler.post(
+                () -> {
+                  if (analysisResultListener != null) {
+                    analysisResultListener.onAnalysisResult(resultData);
                   }
                 });
-          });
+          }
+
+          @Override
+          public void onFaceCenterForAutoFocus(float normX, float normY) {
+            triggerSmartFaceAutoFocus(normX, normY);
+          }
+        };
+
+    for (NativeFrameAnalyzer analyzer : ready) {
+      analyzer.analyze(imageProxy, wrappedCallback, onComplete);
     }
   }
 
@@ -394,22 +493,128 @@ public class CameraXEngine {
           producer.setSize(
               request.getResolution().getWidth(), request.getResolution().getHeight());
           Surface surface = producer.getForcedNewSurface();
-          request.provideSurface(
-              surface,
-              ioExecutor,
-              result -> {
-                surface.release();
-              });
+          request.provideSurface(surface, ioExecutor, result -> surface.release());
         });
   }
 
-  /** 极速秒拍（ZSL / Minimize Latency + 异步 IO 线程写盘） */
-  public void takePicture(@NonNull MethodChannel.Result result) {
+  /** 查询硬件能力快照 */
+  public void getCapabilities(@NonNull MethodChannel.Result result) {
+    Map<String, Object> caps = new HashMap<>(10);
+    double minZoom = 1.0;
+    double maxZoom = 1.0;
+    double minExp = 0.0;
+    double maxExp = 0.0;
+    double expStep = 0.1;
+    boolean hasFlash = false;
+
+    if (camera != null) {
+      CameraInfo info = camera.getCameraInfo();
+      ZoomState zoomState = info.getZoomState().getValue();
+      if (zoomState != null) {
+        minZoom = zoomState.getMinZoomRatio();
+        maxZoom = zoomState.getMaxZoomRatio();
+      }
+      ExposureState expState = info.getExposureState();
+      if (expState.isExposureCompensationSupported()) {
+        Range<Integer> range = expState.getExposureCompensationRange();
+        Rational step = expState.getExposureCompensationStep();
+        expStep = step.doubleValue();
+        minExp = range.getLower() * expStep;
+        maxExp = range.getUpper() * expStep;
+      }
+      hasFlash = info.hasFlashUnit();
+    }
+
+    List<String> supportedAnalyzers = new ArrayList<>(2);
+    if (MlKitFaceAnalyzer.isAvailable()) supportedAnalyzers.add("faceDetection");
+    if (MlKitBarcodeAnalyzer.isAvailable()) supportedAnalyzers.add("barcodeScanning");
+
+    caps.put("minZoom", minZoom);
+    caps.put("maxZoom", maxZoom);
+    caps.put("minExposureOffset", minExp);
+    caps.put("maxExposureOffset", maxExp);
+    caps.put("exposureStep", expStep);
+    caps.put("hasFlash", hasFlash);
+    caps.put("hasTorch", hasFlash);
+    caps.put("isZslSupported", isZslSupported);
+    caps.put("supportedAnalyzers", supportedAnalyzers);
+    result.success(caps);
+  }
+
+  /** 轨道 A：预览流瞬时抽帧抓拍 (~15-30ms 零等待) */
+  public void captureBurstFrame(
+      @Nullable Map<String, Object> options, @NonNull MethodChannel.Result result) {
+    if (imageAnalysis == null) {
+      // 若未绑定 ImageAnalysis，回退到 ImageCapture 内存抓拍
+      captureHighResZsl(options, result);
+      return;
+    }
+    BurstRequest prev = pendingBurstRequest.getAndSet(new BurstRequest(result, options));
+    if (prev != null) {
+      mainHandler.post(
+          () ->
+              prev.result.error(
+                  "BurstSuperseded", "Superseded by newer burst frame request", null));
+    }
+  }
+
+  /** 轨道 B：硬件 ZSL 全分辨率拍照 + 原生后台加工 */
+  public void captureHighResZsl(
+      @Nullable Map<String, Object> options, @NonNull MethodChannel.Result result) {
     if (imageCapture == null) {
       result.error("NotInitialized", "ImageCapture is not initialized", null);
       return;
     }
 
+    final File tempFile;
+    try {
+      tempFile = File.createTempFile("RAW_CAP_", ".jpg", applicationContext.getCacheDir());
+    } catch (IOException e) {
+      result.error("FileError", e.getMessage(), null);
+      return;
+    }
+
+    ImageCapture.OutputFileOptions fileOptions =
+        new ImageCapture.OutputFileOptions.Builder(tempFile).build();
+
+    imageCapture.takePicture(
+        fileOptions,
+        ioExecutor,
+        new ImageCapture.OnImageSavedCallback() {
+          @Override
+          public void onImageSaved(@NonNull ImageCapture.OutputFileResults outputFileResults) {
+            try {
+              if (options == null && !"1:1".equals(currentAspectRatioStr)) {
+                Map<String, Object> simple = new HashMap<>(2);
+                simple.put("mainPath", tempFile.getAbsolutePath());
+                mainHandler.post(() -> result.success(simple));
+              } else {
+                Map<String, Object> processed =
+                    NativeMediaProcessor.processFileAndSave(
+                        applicationContext, tempFile, currentAspectRatioStr, options);
+                mainHandler.post(() -> result.success(processed));
+              }
+            } catch (Exception e) {
+              mainHandler.post(() -> result.error("ProcessError", e.getMessage(), null));
+            }
+          }
+
+          @Override
+          public void onError(@NonNull ImageCaptureException exception) {
+            //noinspection ResultOfMethodCallIgnored
+            tempFile.delete();
+            mainHandler.post(
+                () -> result.error("CaptureError", exception.getMessage(), null));
+          }
+        });
+  }
+
+  /** 兼容 1.x takePicture 接口 */
+  public void takePicture(@NonNull MethodChannel.Result result) {
+    if (imageCapture == null) {
+      result.error("NotInitialized", "ImageCapture is not initialized", null);
+      return;
+    }
     final File outputFile;
     try {
       outputFile = File.createTempFile("CAP_", ".jpg", applicationContext.getCacheDir());
@@ -417,10 +622,8 @@ public class CameraXEngine {
       result.error("FileError", e.getMessage(), null);
       return;
     }
-
     ImageCapture.OutputFileOptions options =
         new ImageCapture.OutputFileOptions.Builder(outputFile).build();
-
     imageCapture.takePicture(
         options,
         ioExecutor,
@@ -438,23 +641,55 @@ public class CameraXEngine {
         });
   }
 
-  /** 原子级同时下发硬件对焦 (FLAG_AF) 与测光 (FLAG_AE) */
+  public void pausePreview() {
+    isPreviewPaused.set(true);
+    setAnalysisPaused(true);
+    if (cameraProvider != null && preview != null) {
+      try {
+        cameraProvider.unbind(preview);
+      } catch (Exception ignored) {
+      }
+    }
+  }
+
+  public void resumePreview() {
+    isPreviewPaused.set(false);
+    setAnalysisPaused(false);
+    if (cameraProvider != null && activity instanceof LifecycleOwner && preview != null) {
+      try {
+        List<UseCase> toBind = new ArrayList<>();
+        if (!cameraProvider.isBound(preview)) toBind.add(preview);
+        if (imageCapture != null && !cameraProvider.isBound(imageCapture)) toBind.add(imageCapture);
+        if (imageAnalysis != null && !cameraProvider.isBound(imageAnalysis)) {
+          toBind.add(imageAnalysis);
+        }
+        if (!toBind.isEmpty()) {
+          CameraSelector selector =
+              isFrontFacing
+                  ? CameraSelector.DEFAULT_FRONT_CAMERA
+                  : CameraSelector.DEFAULT_BACK_CAMERA;
+          camera =
+              cameraProvider.bindToLifecycle(
+                  (LifecycleOwner) activity, selector, toBind.toArray(new UseCase[0]));
+        }
+      } catch (Exception ignored) {
+      }
+    }
+  }
+
   public void setFocusAndExposurePoint(float screenX, float screenY) {
     if (camera == null) return;
     lastManualFocusTimeMs = SystemClock.elapsedRealtime();
     triggerHardwareFocusAndMetering(screenX, screenY, 0.18f, 3L);
   }
 
-  /** 智能人脸中心自动追焦与测光（当人脸首次进入或大幅移动时自动触发，保持五官始终清晰） */
   private void triggerSmartFaceAutoFocus(float normX, float normY) {
     if (!enableFaceAutoFocus || camera == null) return;
     long now = SystemClock.elapsedRealtime();
-    // 若用户近期手动点击过屏幕对焦，或距离上次自动追焦不足 2.5 秒，则不打扰马达
     if (now - lastManualFocusTimeMs < 4000L || now - lastAutoFaceFocusTimeMs < 2500L) {
       return;
     }
 
-    // 前置摄像头在屏幕上呈水平镜像，转换至 DisplayOriented 坐标系
     float displayX = isFrontFacing ? (1.0f - normX) : normX;
     float displayY = normY;
 
@@ -462,7 +697,6 @@ public class CameraXEngine {
     float dy = displayY - lastFocusedFaceY;
     float distSq = dx * dx + dy * dy;
 
-    // 仅在首次检测到人脸或人脸位移超过 14% 时触发一次硬件追焦与人脸测光
     if (lastFocusedFaceX < 0f || distSq > 0.02f) {
       lastAutoFaceFocusTimeMs = now;
       lastFocusedFaceX = displayX;
@@ -492,6 +726,65 @@ public class CameraXEngine {
     }
   }
 
+  public void setExposureOffset(double offsetEv) {
+    if (camera == null) return;
+    try {
+      ExposureState state = camera.getCameraInfo().getExposureState();
+      if (!state.isExposureCompensationSupported()) return;
+      double step = state.getExposureCompensationStep().doubleValue();
+      if (step <= 0) return;
+      Range<Integer> range = state.getExposureCompensationRange();
+      int index = (int) Math.round(offsetEv / step);
+      index = Math.max(range.getLower(), Math.min(range.getUpper(), index));
+      camera.getCameraControl().setExposureCompensationIndex(index);
+    } catch (Exception ignored) {
+    }
+  }
+
+  public void setFocusMode(@NonNull String mode) {
+    if (camera == null) return;
+    try {
+      if ("auto".equalsIgnoreCase(mode)) {
+        camera.getCameraControl().cancelFocusAndMetering();
+      } else if ("locked".equalsIgnoreCase(mode)) {
+        Display display = getDefaultDisplay();
+        if (display == null) return;
+        DisplayOrientedMeteringPointFactory factory =
+            new DisplayOrientedMeteringPointFactory(
+                display, camera.getCameraInfo(), 1.0f, 1.0f);
+        MeteringPoint point = factory.createPoint(0.5f, 0.5f, 0.18f);
+        FocusMeteringAction action =
+            new FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)
+                .disableAutoCancel()
+                .build();
+        camera.getCameraControl().startFocusAndMetering(action);
+      }
+    } catch (Exception ignored) {
+    }
+  }
+
+  public void setExposureMode(@NonNull String mode) {
+    if (camera == null) return;
+    try {
+      if ("auto".equalsIgnoreCase(mode)) {
+        camera.getCameraControl().cancelFocusAndMetering();
+      } else if ("locked".equalsIgnoreCase(mode)) {
+        Display display = getDefaultDisplay();
+        if (display == null) return;
+        DisplayOrientedMeteringPointFactory factory =
+            new DisplayOrientedMeteringPointFactory(
+                display, camera.getCameraInfo(), 1.0f, 1.0f);
+        MeteringPoint point = factory.createPoint(0.5f, 0.5f, 0.25f);
+        FocusMeteringAction action =
+            new FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AE)
+                .disableAutoCancel()
+                .build();
+        camera.getCameraControl().startFocusAndMetering(action);
+      }
+    } catch (Exception ignored) {
+    }
+  }
+
   public void setFlashMode(@NonNull String flashMode) {
     if (camera == null || imageCapture == null) return;
     try {
@@ -515,14 +808,18 @@ public class CameraXEngine {
   public void setZoomLevel(float zoom) {
     if (camera == null) return;
     try {
+      ZoomState zoomState = camera.getCameraInfo().getZoomState().getValue();
+      if (zoomState != null) {
+        zoom = Math.max(zoomState.getMinZoomRatio(), Math.min(zoomState.getMaxZoomRatio(), zoom));
+      }
       camera.getCameraControl().setZoomRatio(zoom);
     } catch (Exception ignored) {
     }
   }
 
   public void setAnalysisPaused(boolean paused) {
-    if (frameAnalyzer != null) {
-      frameAnalyzer.setPaused(paused);
+    for (NativeFrameAnalyzer analyzer : activeAnalyzers) {
+      analyzer.setPaused(paused);
     }
   }
 
@@ -535,10 +832,15 @@ public class CameraXEngine {
   }
 
   private void cleanupCameraSessionOnly() {
-    if (frameAnalyzer != null) {
-      frameAnalyzer.close();
-      frameAnalyzer = null;
+    BurstRequest pending = pendingBurstRequest.getAndSet(null);
+    if (pending != null) {
+      mainHandler.post(
+          () -> pending.result.error("Disposed", "Camera session disposed during capture", null));
     }
+    for (NativeFrameAnalyzer analyzer : activeAnalyzers) {
+      analyzer.close();
+    }
+    activeAnalyzers.clear();
     if (imageAnalysis != null) {
       imageAnalysis.clearAnalyzer();
       imageAnalysis = null;

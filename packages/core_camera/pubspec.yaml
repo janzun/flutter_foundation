@@ -1,6 +1,6 @@
 name: core_camera
-description: "High-performance native camera plugin with Zero-Shutter-Lag (ZSL) capture, native 4:3 sensor alignment, atomic hardware AF/AE, and pluggable zero-copy ML Kit frame analysis."
-version: 1.1.0
+description: "High-performance native camera plugin (2.0.0) with ZSL & burst dual-track capture, native media/watermark pipeline, anti-distortion preview, and pluggable zero-copy vision analyzers."
+version: 2.0.0
 publish_to: 'none'
 
 environment:

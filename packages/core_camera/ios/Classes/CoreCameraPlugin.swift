@@ -10,6 +10,7 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
     private let sessionQueue = DispatchQueue(label: "com.core.camera.session")
     private let analysisQueue = DispatchQueue(label: "com.core.camera.analysis")
+    private let ioQueue = DispatchQueue(label: "com.core.camera.io")
 
     private var captureSession: AVCaptureSession?
     private var currentDevice: AVCaptureDevice?
@@ -19,12 +20,18 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
     private let pixelBufferLock = NSLock()
 
     private var pendingPhotoResult: FlutterResult?
+    private var pendingPhotoOptions: [String: Any]?
+    private var pendingPhotoLegacyMode: Bool = false
+
+    private var currentAspectRatio: String = "4:3"
+    private var currentFlashMode: String = "off"
     private var isFrontFacing: Bool = false
     private var isAnalysisPaused: Bool = false
+    private var isPreviewPaused: Bool = false
     private var enableFaceAutoFocus: Bool = true
-    private var lastAnalyzeTime: TimeInterval = 0
-    private var lastManualFocusTime: TimeInterval = 0
-    private var lastAutoFocusTime: TimeInterval = 0
+    private var enabledAnalyzers: Set<String> = []
+
+    private let visionAnalyzers = VisionAnalyzers()
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let instance = CoreCameraPlugin()
@@ -56,30 +63,18 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
+        case "checkPermission":
+            handleCheckPermission(result: result)
+        case "requestPermission":
+            handleRequestPermission(result: result)
+        case "openAppSettings":
+            handleOpenAppSettings(result: result)
         case "detectFacesFromFile":
             handleDetectFacesFromFile(call: call, result: result)
         case "detectFacesFromBytes":
             handleDetectFacesFromBytes(call: call, result: result)
         case "availableCameras":
-            let discovery = AVCaptureDevice.DiscoverySession(
-                deviceTypes: [.builtInWideAngleCamera],
-                mediaType: .video,
-                position: .unspecified
-            )
-            let list: [[String: Any]] = discovery.devices.map { device in
-                let dir: String
-                switch device.position {
-                case .front: dir = "front"
-                case .back: dir = "back"
-                default: dir = "external"
-                }
-                return [
-                    "name": device.uniqueID,
-                    "lensDirection": dir,
-                    "sensorOrientation": 90
-                ]
-            }
-            result(list)
+            handleAvailableCameras(result: result)
 
         case "initialize":
             guard let args = call.arguments as? [String: Any] else {
@@ -88,24 +83,91 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             }
             let cameraName = args["cameraName"] as? String ?? ""
             let lensDirection = args["lensDirection"] as? String ?? "back"
+            let aspectRatio = args["aspectRatio"] as? String ?? "4:3"
             let enableAutoFocus = args["enableFaceAutoFocus"] as? Bool ?? true
+            var analyzersList = args["analyzers"] as? [String]
+            if analyzersList == nil {
+                let legacyMode = args["analyzerMode"] as? String ?? "faceDetection"
+                analyzersList = (legacyMode == "none") ? [] : ["faceDetection"]
+            }
+
             self.isFrontFacing = (lensDirection == "front")
+            self.currentAspectRatio = aspectRatio
             self.enableFaceAutoFocus = enableAutoFocus
-            initializeCamera(cameraName: cameraName, result: result)
+            self.enabledAnalyzers = Set(analyzersList ?? [])
+            self.isAnalysisPaused = false
+            self.isPreviewPaused = false
+            initializeCamera(cameraName: cameraName, aspectRatio: aspectRatio, result: result)
+
+        case "getCapabilities":
+            handleGetCapabilities(result: result)
+
+        case "captureBurstFrame":
+            let args = call.arguments as? [String: Any]
+            let options = args?["options"] as? [String: Any]
+            captureBurstFrame(options: options, result: result)
+
+        case "captureHighResZsl":
+            let args = call.arguments as? [String: Any]
+            let options = args?["options"] as? [String: Any]
+            captureHighResZsl(options: options, legacyMode: false, result: result)
 
         case "takePicture":
-            takePicture(result: result)
+            captureHighResZsl(options: nil, legacyMode: true, result: result)
+
+        case "pausePreview":
+            sessionQueue.async { [weak self] in
+                self?.isPreviewPaused = true
+                self?.isAnalysisPaused = true
+                self?.captureSession?.stopRunning()
+            }
+            result(nil)
+
+        case "resumePreview":
+            sessionQueue.async { [weak self] in
+                guard let self = self else { return }
+                self.isPreviewPaused = false
+                self.isAnalysisPaused = false
+                if let session = self.captureSession, !session.isRunning {
+                    session.startRunning()
+                }
+            }
+            result(nil)
 
         case "setFocusAndExposurePoint":
             if let args = call.arguments as? [String: Any],
                let x = args["x"] as? Double,
                let y = args["y"] as? Double {
-                lastManualFocusTime = CACurrentMediaTime()
                 setFocusAndExposure(x: CGFloat(x), y: CGFloat(y))
             }
             result(nil)
 
+        case "setFocusMode":
+            if let args = call.arguments as? [String: Any],
+               let mode = args["focusMode"] as? String {
+                setFocusMode(mode)
+            }
+            result(nil)
+
+        case "setExposureMode":
+            if let args = call.arguments as? [String: Any],
+               let mode = args["exposureMode"] as? String {
+                setExposureMode(mode)
+            }
+            result(nil)
+
+        case "setExposureOffset":
+            if let args = call.arguments as? [String: Any],
+               let offset = args["offset"] as? Double {
+                setExposureOffset(Float(offset))
+            }
+            result(nil)
+
         case "setFlashMode":
+            if let args = call.arguments as? [String: Any],
+               let mode = args["flashMode"] as? String {
+                setFlashMode(mode)
+            }
             result(nil)
 
         case "setZoomLevel":
@@ -115,7 +177,7 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                     guard let device = self?.currentDevice else { return }
                     do {
                         try device.lockForConfiguration()
-                        let maxZoom = min(device.activeFormat.videoMaxZoomFactor, 8.0)
+                        let maxZoom = min(device.activeFormat.videoMaxZoomFactor, 10.0)
                         device.videoZoomFactor = max(1.0, min(CGFloat(zoom), maxZoom))
                         device.unlockForConfiguration()
                     } catch {}
@@ -130,6 +192,20 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             }
             result(nil)
 
+        case "setAnalyzers":
+            if let args = call.arguments as? [String: Any],
+               let list = args["analyzers"] as? [String] {
+                enabledAnalyzers = Set(list)
+            }
+            result(nil)
+
+        case "setAnalyzerMode":
+            if let args = call.arguments as? [String: Any],
+               let mode = args["analyzerMode"] as? String {
+                isAnalysisPaused = (mode == "none")
+            }
+            result(nil)
+
         case "dispose":
             disposeSession()
             result(nil)
@@ -139,14 +215,140 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
         }
     }
 
-    private func initializeCamera(cameraName: String, result: @escaping FlutterResult) {
+    // MARK: - Permissions
+    private func handleCheckPermission(result: @escaping FlutterResult) {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            result("granted")
+        case .denied, .restricted:
+            result("permanentlyDenied")
+        case .notDetermined:
+            result("denied")
+        @unknown default:
+            result("denied")
+        }
+    }
+
+    private func handleRequestPermission(result: @escaping FlutterResult) {
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        if status == .authorized {
+            result("granted")
+            return
+        }
+        if status == .denied || status == .restricted {
+            result("permanentlyDenied")
+            return
+        }
+        AVCaptureDevice.requestAccess(for: .video) { granted in
+            DispatchQueue.main.async {
+                result(granted ? "granted" : "permanentlyDenied")
+            }
+        }
+    }
+
+    private func handleOpenAppSettings(result: @escaping FlutterResult) {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else {
+            result(false)
+            return
+        }
+        DispatchQueue.main.async {
+            if UIApplication.shared.canOpenURL(url) {
+                UIApplication.shared.open(url, options: [:]) { success in
+                    result(success)
+                }
+            } else {
+                result(false)
+            }
+        }
+    }
+
+    // MARK: - Discovery & Capabilities
+    private func handleAvailableCameras(result: @escaping FlutterResult) {
+        var deviceTypes: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera, .builtInTelephotoCamera]
+        if #available(iOS 13.0, *) {
+            deviceTypes.append(.builtInUltraWideCamera)
+        }
+        let discovery = AVCaptureDevice.DiscoverySession(
+            deviceTypes: deviceTypes,
+            mediaType: .video,
+            position: .unspecified
+        )
+        let list: [[String: Any]] = discovery.devices.map { device in
+            let dir: String
+            switch device.position {
+            case .front: dir = "front"
+            case .back: dir = "back"
+            default: dir = "external"
+            }
+            let lensType: String
+            if #available(iOS 13.0, *), device.deviceType == .builtInUltraWideCamera {
+                lensType = "ultraWide"
+            } else if device.deviceType == .builtInTelephotoCamera {
+                lensType = "telephoto"
+            } else {
+                lensType = "wide"
+            }
+            return [
+                "name": device.uniqueID,
+                "lensDirection": dir,
+                "sensorOrientation": 90,
+                "lensType": lensType
+            ]
+        }
+        result(list)
+    }
+
+    private func handleGetCapabilities(result: @escaping FlutterResult) {
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else {
+                DispatchQueue.main.async {
+                    result([
+                        "minZoom": 1.0,
+                        "maxZoom": 1.0,
+                        "minExposureOffset": 0.0,
+                        "maxExposureOffset": 0.0,
+                        "exposureStep": 0.1,
+                        "hasFlash": false,
+                        "hasTorch": false,
+                        "isZslSupported": true,
+                        "supportedAnalyzers": ["faceDetection", "barcodeScanning"]
+                    ])
+                }
+                return
+            }
+
+            let maxZoom = min(Double(device.activeFormat.videoMaxZoomFactor), 10.0)
+            let minExp = Double(device.minExposureTargetBias)
+            let maxExp = Double(device.maxExposureTargetBias)
+            let hasFlash = device.hasFlash
+            let hasTorch = device.hasTorch
+
+            DispatchQueue.main.async {
+                result([
+                    "minZoom": 1.0,
+                    "maxZoom": maxZoom,
+                    "minExposureOffset": minExp,
+                    "maxExposureOffset": maxExp,
+                    "exposureStep": 0.1,
+                    "hasFlash": hasFlash,
+                    "hasTorch": hasTorch,
+                    "isZslSupported": true,
+                    "supportedAnalyzers": ["faceDetection", "barcodeScanning"]
+                ])
+            }
+        }
+    }
+
+    // MARK: - Initialize
+    private func initializeCamera(cameraName: String, aspectRatio: String, result: @escaping FlutterResult) {
         sessionQueue.async { [weak self] in
             guard let self = self else { return }
             self.disposeSessionSync()
 
             let session = AVCaptureSession()
-            // .photo 预设为 iOS 原生 4:3 最高清画幅
-            if session.canSetSessionPreset(.photo) {
+            if aspectRatio == "16:9" && session.canSetSessionPreset(.hd1920x1080) {
+                session.sessionPreset = .hd1920x1080
+            } else if session.canSetSessionPreset(.photo) {
                 session.sessionPreset = .photo
             } else {
                 session.sessionPreset = .high
@@ -190,6 +392,9 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
             let photoOut = AVCapturePhotoOutput()
             photoOut.isHighResolutionCaptureEnabled = true
+            if #available(iOS 13.0, *) {
+                photoOut.maxPhotoQualityPrioritization = .quality
+            }
             if session.canAddOutput(photoOut) {
                 session.addOutput(photoOut)
             }
@@ -199,14 +404,18 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             session.startRunning()
             self.captureSession = session
 
+            let dims = CMVideoFormatDescriptionGetDimensions(captureDevice.activeFormat.formatDescription)
+            let previewWidth = Double(max(dims.width, dims.height))
+            let previewHeight = Double(min(dims.width, dims.height))
+
             DispatchQueue.main.async {
                 if let registry = self.textureRegistry {
                     self.textureId = registry.register(self)
                 }
                 result([
                     "textureId": self.textureId,
-                    "previewWidth": 1440.0,
-                    "previewHeight": 1080.0,
+                    "previewWidth": previewWidth > 0 ? previewWidth : 1440.0,
+                    "previewHeight": previewHeight > 0 ? previewHeight : 1080.0,
                     "sensorOrientation": 0,
                     "handlesCropAndRotation": true
                 ])
@@ -214,7 +423,37 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
         }
     }
 
-    private func takePicture(result: @escaping FlutterResult) {
+    // MARK: - Dual-Track Capture
+    private func captureBurstFrame(options: [String: Any]?, result: @escaping FlutterResult) {
+        pixelBufferLock.lock()
+        let buffer = latestPixelBuffer
+        pixelBufferLock.unlock()
+
+        guard let pixelBuffer = buffer else {
+            result(FlutterError(code: "NoFrameAvailable", message: "Preview frame buffer is not ready", details: nil))
+            return
+        }
+
+        let aspect = currentAspectRatio
+        ioQueue.async {
+            do {
+                let processed = try NativeMediaProcessor.processPixelBuffer(
+                    pixelBuffer,
+                    aspectRatio: aspect,
+                    options: options
+                )
+                DispatchQueue.main.async {
+                    result(processed)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    result(FlutterError(code: "BurstCaptureError", message: error.localizedDescription, details: nil))
+                }
+            }
+        }
+    }
+
+    private func captureHighResZsl(options: [String: Any]?, legacyMode: Bool, result: @escaping FlutterResult) {
         sessionQueue.async { [weak self] in
             guard let self = self, let photoOut = self.photoOutput else {
                 DispatchQueue.main.async {
@@ -222,9 +461,29 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                 }
                 return
             }
+            if self.pendingPhotoResult != nil {
+                DispatchQueue.main.async {
+                    result(FlutterError(code: "PreviousCapturePending", message: "A capture is already in progress", details: nil))
+                }
+                return
+            }
+
             self.pendingPhotoResult = result
+            self.pendingPhotoOptions = options
+            self.pendingPhotoLegacyMode = legacyMode
+
             let settings = AVCapturePhotoSettings()
             settings.isHighResolutionPhotoEnabled = true
+            if #available(iOS 13.0, *) {
+                settings.photoQualityPrioritization = .balanced
+            }
+            if let device = self.currentDevice, device.hasFlash {
+                switch self.currentFlashMode {
+                case "auto": settings.flashMode = .auto
+                case "always": settings.flashMode = .on
+                default: settings.flashMode = .off
+                }
+            }
             if let connection = photoOut.connection(with: .video), connection.isVideoOrientationSupported {
                 connection.videoOrientation = .portrait
             }
@@ -234,7 +493,11 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
     public func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         guard let callback = pendingPhotoResult else { return }
+        let options = pendingPhotoOptions
+        let legacyMode = pendingPhotoLegacyMode
         pendingPhotoResult = nil
+        pendingPhotoOptions = nil
+        pendingPhotoLegacyMode = false
 
         if let error = error {
             DispatchQueue.main.async {
@@ -250,20 +513,39 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             return
         }
 
-        let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent("CAP_\(UUID().uuidString).jpg")
-        do {
-            try data.write(to: tempUrl)
-            DispatchQueue.main.async {
-                callback(tempUrl.path)
+        let aspect = currentAspectRatio
+        ioQueue.async {
+            if legacyMode {
+                let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent("CAP_\(UUID().uuidString).jpg")
+                do {
+                    try data.write(to: tempUrl)
+                    DispatchQueue.main.async { callback(tempUrl.path) }
+                } catch {
+                    DispatchQueue.main.async {
+                        callback(FlutterError(code: "FileError", message: error.localizedDescription, details: nil))
+                    }
+                }
+                return
             }
-        } catch {
-            DispatchQueue.main.async {
-                callback(FlutterError(code: "FileError", message: error.localizedDescription, details: nil))
+
+            do {
+                let processed = try NativeMediaProcessor.processPhotoData(
+                    data,
+                    aspectRatio: aspect,
+                    options: options
+                )
+                DispatchQueue.main.async { callback(processed) }
+            } catch {
+                DispatchQueue.main.async {
+                    callback(FlutterError(code: "ProcessError", message: error.localizedDescription, details: nil))
+                }
             }
         }
     }
 
+    // MARK: - Video Frame Output & Vision Analysis
     public func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if isPreviewPaused { return }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
         pixelBufferLock.lock()
@@ -274,61 +556,16 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             textureRegistry?.textureFrameAvailable(textureId)
         }
 
-        if isAnalysisPaused { return }
-        let now = CACurrentMediaTime()
-        if now - lastAnalyzeTime < 0.15 { return }
-        lastAnalyzeTime = now
+        if isAnalysisPaused || enabledAnalyzers.isEmpty { return }
 
-        let width = Double(CVPixelBufferGetWidth(pixelBuffer))
-        let height = Double(CVPixelBufferGetHeight(pixelBuffer))
-
-        let request = VNDetectFaceLandmarksRequest { [weak self] req, _ in
-            guard let self = self else { return }
-            let observations = (req.results as? [VNFaceObservation]) ?? []
-            var serializedFaces: [[String: Any]] = []
-
-            for obs in observations {
-                let box = obs.boundingBox
-                let left = box.minX * width
-                let top = (1.0 - box.maxY) * height
-                let right = box.maxX * width
-                let bottom = (1.0 - box.minY) * height
-
-                let yawDeg = (obs.yaw?.doubleValue ?? 0.0) * 180.0 / Double.pi
-                let rollDeg = (obs.roll?.doubleValue ?? 0.0) * 180.0 / Double.pi
-                var pitchDeg = 0.0
-                if #available(iOS 15.0, *) {
-                    pitchDeg = (obs.pitch?.doubleValue ?? 0.0) * 180.0 / Double.pi
-                }
-
-                serializedFaces.append([
-                    "left": left,
-                    "top": top,
-                    "right": right,
-                    "bottom": bottom,
-                    "headEulerAngleX": pitchDeg,
-                    "headEulerAngleY": yawDeg,
-                    "headEulerAngleZ": rollDeg,
-                    "leftEyeOpenProbability": 0.85,
-                    "rightEyeOpenProbability": 0.85
-                ])
-            }
-
+        visionAnalyzers.analyze(pixelBuffer: pixelBuffer, enabledAnalyzers: enabledAnalyzers) { [weak self] payload in
             DispatchQueue.main.async {
-                self.eventSink?([
-                    "frameWidth": width,
-                    "frameHeight": height,
-                    "isAmbientDark": false,
-                    "ambientLuminance": 128.0,
-                    "faces": serializedFaces
-                ])
+                self?.eventSink?(payload)
             }
         }
-
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
-        try? handler.perform([request])
     }
 
+    // MARK: - Controls
     private func setFocusAndExposure(x: CGFloat, y: CGFloat) {
         sessionQueue.async { [weak self] in
             guard let device = self?.currentDevice else { return }
@@ -348,6 +585,65 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
         }
     }
 
+    private func setFocusMode(_ mode: String) {
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if mode == "locked", device.isFocusModeSupported(.locked) {
+                    device.focusMode = .locked
+                } else if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    private func setExposureMode(_ mode: String) {
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            do {
+                try device.lockForConfiguration()
+                if mode == "locked", device.isExposureModeSupported(.locked) {
+                    device.exposureMode = .locked
+                } else if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    private func setExposureOffset(_ offset: Float) {
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice else { return }
+            let clamped = max(device.minExposureTargetBias, min(device.maxExposureTargetBias, offset))
+            do {
+                try device.lockForConfiguration()
+                device.setExposureTargetBias(clamped, completionHandler: nil)
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    private func setFlashMode(_ mode: String) {
+        currentFlashMode = mode
+        sessionQueue.async { [weak self] in
+            guard let device = self?.currentDevice, device.hasTorch else { return }
+            do {
+                try device.lockForConfiguration()
+                if mode == "torch" && device.isTorchModeSupported(.on) {
+                    try device.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)
+                } else if device.isTorchModeSupported(.off) {
+                    device.torchMode = .off
+                }
+                device.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
+    // MARK: - Dispose
     private func disposeSession() {
         sessionQueue.async { [weak self] in
             self?.disposeSessionSync()
@@ -372,13 +668,13 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
         }
     }
 
+    // MARK: - Static Face Detection
     private func handleDetectFacesFromFile(call: FlutterMethodCall, result: @escaping FlutterResult) {
         guard let args = call.arguments as? [String: Any],
               let filePath = args["filePath"] as? String else {
             result(FlutterError(code: "InvalidArgs", message: "filePath is required", details: nil))
             return
         }
-        let url = URL(fileURLWithPath: filePath)
         guard let image = UIImage(contentsOfFile: filePath), let cgImage = image.cgImage else {
             result(FlutterError(code: "FileNotFound", message: "Failed to read image at: \(filePath)", details: nil))
             return
@@ -419,7 +715,6 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
                 var serializedFaces: [[String: Any]] = []
                 for obs in observations {
-                    // 过滤低置信度误检（背景纹理/海报等）
                     if obs.confidence < 0.7 { continue }
                     let box = obs.boundingBox
                     let left = box.origin.x * width
@@ -438,12 +733,9 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                         "bottom": bottom,
                         "headEulerAngleX": pitchDeg,
                         "headEulerAngleY": yawDeg,
-                        "headEulerAngleZ": rollDeg,
-                        "leftEyeOpenProbability": 0.85,
-                        "rightEyeOpenProbability": 0.85
+                        "headEulerAngleZ": rollDeg
                     ]
 
-                    // 提取 iOS Apple Vision 精准双眼物理关键点
                     if let landmarks = obs.landmarks,
                        let leftEye = landmarks.leftEye,
                        let rightEye = landmarks.rightEye,
@@ -456,7 +748,6 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                         let rightAvgY = rightPoints.map { $0.y }.reduce(0, +) / CGFloat(rightPoints.count)
                         let rightAvgX = rightPoints.map { $0.x }.reduce(0, +) / CGFloat(rightPoints.count)
 
-                        // VNFaceLandmarkRegion2D 的坐标系是相对于 obs.boundingBox 的归一化坐标 [0, 1]
                         let leftPixelX = (box.origin.x + leftAvgX * box.size.width) * width
                         let leftPixelY = (1.0 - (box.origin.y + leftAvgY * box.size.height)) * height
                         let rightPixelX = (box.origin.x + rightAvgX * box.size.width) * width
@@ -469,18 +760,15 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                         faceMap["rightEyeY"] = rightPixelY
                     }
 
-                    // 提取 iOS Apple Vision 精准下巴轮廓尖端 (Chin Tip)，绝不使用外接框粗算
                     if let landmarks = obs.landmarks,
                        let contour = landmarks.faceContour,
                        !contour.normalizedPoints.isEmpty {
-                        // 在 Vision 中，Y 轴 0 在底部，1 在顶部。所以找下巴尖对应最小的 y 值
                         var minNormY: CGFloat = 1.0
                         for pt in contour.normalizedPoints {
                             if pt.y < minNormY {
                                 minNormY = pt.y
                             }
                         }
-                        // 转换到屏幕/图像像素坐标 (Y轴0在顶部，向下递增)
                         let chinPixelY = (1.0 - (box.origin.y + minNormY * box.size.height)) * height
                         faceMap["chinY"] = chinPixelY
                     }
