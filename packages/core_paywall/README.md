@@ -4,7 +4,7 @@
 零外部包依赖、由 SKU 商业形态驱动的高转化海外付费墙与合规套件。支持动态下发 5 套黄金模板（经典多套餐、透明试用时间轴、消耗型积分网格、单品直购弹窗、Free vs. Pro 权益对比表），内置基于计费类型自动切换的 Apple/Google 合规页脚、退出挽留拦截器、全链路漏斗事件回调以及购买前拦截钩子（支持游客转正引导）。
 
 ## 2. 最新版本 Tag 与支持平台
-- **最新 Tag**：`paywall@1.2.0`
+- **最新 Tag**：`paywall@1.3.0`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（全平台纯 Flutter UI 引擎）
 
 ## 3. 接入方式
@@ -15,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_paywall
-      ref: paywall@1.2.0
+      ref: paywall@1.3.0
 ```
 
 ## 4. 必要配置
