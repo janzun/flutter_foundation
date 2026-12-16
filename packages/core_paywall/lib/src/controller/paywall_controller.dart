@@ -97,15 +97,8 @@ class PaywallController extends ChangeNotifier {
     super.dispose();
   }
 
-  /// 是否应当显示恢复购买按钮（纯消耗型商品隐藏 Restore）
-  bool get shouldShowRestore {
-    if (onRestore == null) return false;
-    final current = _selectedPlan;
-    if (current != null && current.billingType == PlanBillingType.consumable) {
-      return false;
-    }
-    return plans.any((p) => p.billingType != PlanBillingType.consumable);
-  }
+  /// 是否应当显示恢复购买按钮（页面级能力：只要提供了 onRestore 即展示，与当前选中 SKU 无关）
+  bool get shouldShowRestore => onRestore != null;
 
   /// 是否允许在关闭时触发挽留弹窗（每个生命周期最多 1 次）
   bool get canTriggerRetention =>

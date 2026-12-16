@@ -40,34 +40,36 @@ class TimelinePaywallView extends StatelessWidget {
 
     return Container(
       color: theme.resolveBackground(context),
-      child: SafeArea(
-        child: Column(
-          children: [
-            PaywallTopBar(
-              controller: controller,
-              theme: theme,
-              onClose: onClose,
-              onRestore: onRestore,
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (heroBuilder != null) ...[
-                      heroBuilder!(context),
-                      const SizedBox(height: 16),
-                    ],
-                    Text(
-                      strings.title,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        color: textColor,
-                      ),
-                    ),
+      child: Stack(
+        children: [
+          SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (heroBuilder != null) ...[
+                          heroBuilder!(context),
+                          const SizedBox(height: 16),
+                        ] else
+                          const SafeArea(bottom: false, child: SizedBox(height: 52)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                strings.title,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w800,
+                                  color: textColor,
+                                ),
+                              ),
                     if (strings.subtitle != null) ...[
                       const SizedBox(height: 6),
                       Text(
@@ -160,38 +162,52 @@ class TimelinePaywallView extends StatelessWidget {
                         }).toList(),
                       ),
                     ],
-                  ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  PaywallErrorBanner(message: controller.errorMessage),
-                  PaywallCtaButton(
-                    label: controller.resolvedCtaText,
-                    isLoading: controller.isPurchasing,
-                    enabled: selected != null,
-                    theme: theme,
-                    onPressed: onPurchase,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PaywallErrorBanner(message: controller.errorMessage),
+                      PaywallCtaButton(
+                        label: controller.resolvedCtaText,
+                        isLoading: controller.isPurchasing,
+                        enabled: selected != null,
+                        theme: theme,
+                        onPressed: onPurchase,
+                      ),
+                      const SizedBox(height: 12),
+                      PaywallLegalFooter(
+                        disclaimer: controller.resolvedLegalDisclaimer,
+                        strings: strings,
+                        links: links,
+                        theme: theme,
+                        showRestore: controller.shouldShowRestore,
+                        isRestoring: controller.isRestoring,
+                        onRestore: onRestore,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  PaywallLegalFooter(
-                    disclaimer: controller.resolvedLegalDisclaimer,
-                    strings: strings,
-                    links: links,
-                    theme: theme,
-                    showRestore: controller.shouldShowRestore,
-                    isRestoring: controller.isRestoring,
-                    onRestore: onRestore,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            child: PaywallFloatingCloseButton(
+              theme: theme,
+              enabled: !controller.isBusy,
+              onClose: onClose,
+            ),
+          ),
+        ],
       ),
     );
   }

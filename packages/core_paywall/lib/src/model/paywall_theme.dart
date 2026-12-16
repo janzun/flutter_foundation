@@ -12,6 +12,8 @@ class PaywallTheme {
   final Color? badgeTextColor;
   final double cardRadius;
   final double buttonRadius;
+  final TextStyle? footerLinkStyle;
+  final TextStyle? disclaimerStyle;
 
   const PaywallTheme({
     this.primaryColor,
@@ -24,6 +26,8 @@ class PaywallTheme {
     this.badgeTextColor,
     this.cardRadius = 16.0,
     this.buttonRadius = 14.0,
+    this.footerLinkStyle,
+    this.disclaimerStyle,
   });
 
   Color resolvePrimary(BuildContext context) =>
@@ -51,4 +55,23 @@ class PaywallTheme {
 
   Color resolveBadgeText(BuildContext context) =>
       badgeTextColor ?? Theme.of(context).colorScheme.onPrimary;
+
+  TextStyle resolveFooterLinkStyle(BuildContext context) {
+    final secondary = resolveSecondaryText(context);
+    return TextStyle(
+      fontSize: 12,
+      color: secondary,
+      decoration: TextDecoration.underline,
+      decorationColor: secondary.withValues(alpha: 0.5),
+    ).merge(footerLinkStyle);
+  }
+
+  TextStyle resolveDisclaimerStyle(BuildContext context) {
+    final secondary = resolveSecondaryText(context);
+    return TextStyle(
+      fontSize: 11,
+      height: 1.35,
+      color: secondary.withValues(alpha: 0.85),
+    ).merge(disclaimerStyle);
+  }
 }

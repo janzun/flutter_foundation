@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../controller/paywall_controller.dart';
 import '../model/paywall_theme.dart';
 
 /// 付费墙通用 CTA 大按钮（带加载锁与圆角配置）。
@@ -58,53 +57,51 @@ class PaywallCtaButton extends StatelessWidget {
   }
 }
 
-/// 顶部导航栏：关闭按钮与（可选）右上角 Restore。
-class PaywallTopBar extends StatelessWidget {
-  final PaywallController controller;
+/// 悬浮于页面左上角的关闭按钮（用于全屏 Hero 沉浸式布局）。
+class PaywallFloatingCloseButton extends StatelessWidget {
   final PaywallTheme theme;
+  final bool enabled;
   final VoidCallback onClose;
-  final VoidCallback onRestore;
 
-  const PaywallTopBar({
+  const PaywallFloatingCloseButton({
     super.key,
-    required this.controller,
     required this.theme,
+    required this.enabled,
     required this.onClose,
-    required this.onRestore,
   });
 
   @override
   Widget build(BuildContext context) {
-    final secondary = theme.resolveSecondaryText(context);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        IconButton(
-          onPressed: controller.isBusy ? null : onClose,
-          icon: Icon(Icons.close_rounded, color: secondary),
-          tooltip: 'Close',
+    final bgColor = theme.resolveBackground(context).withValues(alpha: 0.78);
+    final textColor = theme.resolveText(context);
+    final borderColor = theme.resolveSecondaryText(context).withValues(alpha: 0.16);
+
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 14, top: 8),
+        child: Material(
+          color: bgColor,
+          shape: CircleBorder(side: BorderSide(color: borderColor)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onClose : null,
+            child: SizedBox(
+              width: 36,
+              height: 36,
+              child: Semantics(
+                button: true,
+                label: 'Close',
+                child: Icon(
+                  Icons.close_rounded,
+                  size: 20,
+                  color: textColor,
+                ),
+              ),
+            ),
+          ),
         ),
-        if (controller.shouldShowRestore)
-          TextButton(
-            onPressed: controller.isBusy ? null : onRestore,
-            child: controller.isRestoring
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(
-                    controller.strings.restoreText,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: secondary,
-                    ),
-                  ),
-          )
-        else
-          const SizedBox(width: 48),
-      ],
+      ),
     );
   }
 }

@@ -35,6 +35,13 @@ class ClassicPaywallView extends StatelessWidget {
     final secondaryColor = theme.resolveSecondaryText(context);
     final primary = theme.resolvePrimary(context);
     final selected = controller.selectedPlan;
+    final displayTitle = (selected?.headline != null && selected!.headline!.isNotEmpty)
+        ? selected.headline!
+        : controller.strings.title;
+    final displaySubtitle =
+        (selected?.subheadline != null && selected!.subheadline!.isNotEmpty)
+            ? selected.subheadline!
+            : controller.strings.subtitle;
 
     // 优先展示单品独有权益，否则回退全局权益列表
     final List<PaywallFeature> displayFeatures =
@@ -44,119 +51,203 @@ class ClassicPaywallView extends StatelessWidget {
                 .toList()
             : features;
 
+    final contentKey =
+        '$displayTitle|${displaySubtitle ?? ''}|${displayFeatures.map((f) => f.text).join(',')}';
+
     return Container(
       color: theme.resolveBackground(context),
-      child: SafeArea(
-        child: Column(
-          children: [
-            PaywallTopBar(
-              controller: controller,
-              theme: theme,
-              onClose: onClose,
-              onRestore: onRestore,
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (heroBuilder != null) ...[
-                      heroBuilder!(context),
-                      const SizedBox(height: 16),
-                    ] else ...[
-                      Center(
-                        child: Container(
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: primary.withValues(alpha: 0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.workspace_premium_rounded,
-                            size: 34,
-                            color: primary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    Text(
-                      controller.strings.title,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        color: textColor,
-                      ),
-                    ),
-                    if (controller.strings.subtitle != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        controller.strings.subtitle!,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 14, color: secondaryColor),
-                      ),
-                    ],
-                    if (displayFeatures.isNotEmpty) ...[
-                      const SizedBox(height: 20),
-                      ...displayFeatures.map(
-                        (f) => Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Row(
-                            children: [
-                              Icon(
-                                f.icon ?? Icons.check_circle_rounded,
-                                size: 20,
-                                color: primary,
+      child: Stack(
+        children: [
+          SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      return SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                          child: IntrinsicHeight(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (heroBuilder != null) ...[
+                                  heroBuilder!(context),
+                                  const SizedBox(height: 16),
+                                ] else ...[
+                                  SafeArea(
+                                    bottom: false,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(top: 44),
+                                      child: Center(
+                                        child: Container(
+                                          width: 64,
+                                          height: 64,
+                                          decoration: BoxDecoration(
+                                            color: primary.withValues(alpha: 0.12),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Icon(
+                                            Icons.workspace_premium_rounded,
+                                            size: 34,
+                                            color: primary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                ],
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        AnimatedSize(
+                                          duration: const Duration(milliseconds: 200),
+                                          curve: Curves.easeOutCubic,
+                                          alignment: Alignment.topCenter,
+                                          child: AnimatedSwitcher(
+                                            duration: const Duration(milliseconds: 180),
+                                            switchInCurve: Curves.easeOut,
+                                            switchOutCurve: Curves.easeIn,
+                                            layoutBuilder: (currentChild, previousChildren) {
+                                              return Stack(
+                                                alignment: Alignment.topCenter,
+                                                children: [
+                                                  ...previousChildren,
+                                                  if (currentChild != null) currentChild,
+                                                ],
+                                              );
+                                            },
+                                            child: Column(
+                                              key: ValueKey<String>(contentKey),
+                                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                                              children: [
+                                  Text(
+                                    displayTitle,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w800,
+                                      color: textColor,
+                                    ),
+                                  ),
+                                  if (displaySubtitle != null) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      displaySubtitle,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        color: secondaryColor,
+                                      ),
+                                    ),
+                                  ],
+                                  if (displayFeatures.isNotEmpty) ...[
+                                    const SizedBox(height: 16),
+                                    Center(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 18,
+                                          vertical: 12,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: primary.withValues(alpha: 0.05),
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: primary.withValues(alpha: 0.12),
+                                          ),
+                                        ),
+                                        child: IntrinsicWidth(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              for (int i = 0;
+                                                  i < displayFeatures.length;
+                                                  i++) ...[
+                                                if (i > 0)
+                                                  const SizedBox(height: 8),
+                                                Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      displayFeatures[i].icon ??
+                                                          Icons
+                                                              .check_circle_rounded,
+                                                      size: 18,
+                                                      color: primary,
+                                                    ),
+                                                    const SizedBox(width: 10),
+                                                    Flexible(
+                                                      child: Text(
+                                                        displayFeatures[i].text,
+                                                        style: TextStyle(
+                                                          fontSize: 13.5,
+                                                          fontWeight:
+                                                              FontWeight.w500,
+                                                          color: textColor,
+                                                          height: 1.3,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  ],
+                                ),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
+                            ),
+                            const Expanded(child: SizedBox(height: 22)),
+                            if (controller.isLoadingPlans)
+                              PaywallPlansSkeleton(theme: theme)
+                            else if (controller.plans.isEmpty)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 24),
                                 child: Text(
-                                  f.text,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    color: textColor,
-                                    height: 1.3,
+                                  controller.strings.emptyPlansText,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: secondaryColor),
+                                ),
+                              )
+                            else
+                              ...controller.plans.map(
+                                (plan) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: _PlanCard(
+                                    plan: plan,
+                                    isSelected: selected?.id == plan.id,
+                                    theme: theme,
+                                    onTap: () => controller.selectPlan(plan),
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
+                            const SizedBox(height: 4),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                    const SizedBox(height: 16),
-                    if (controller.isLoadingPlans)
-                      PaywallPlansSkeleton(theme: theme)
-                    else if (controller.plans.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Text(
-                          controller.strings.emptyPlansText,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: secondaryColor),
-                        ),
-                      )
-                    else
-                      ...controller.plans.map(
-                        (plan) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _PlanCard(
-                            plan: plan,
-                            isSelected: selected?.id == plan.id,
-                            theme: theme,
-                            onTap: () => controller.selectPlan(plan),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                    ),
+                  );
+                },
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -168,7 +259,7 @@ class ClassicPaywallView extends StatelessWidget {
                     theme: theme,
                     onPressed: onPurchase,
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   PaywallLegalFooter(
                     disclaimer: controller.resolvedLegalDisclaimer,
                     strings: controller.strings,
@@ -184,7 +275,18 @@ class ClassicPaywallView extends StatelessWidget {
           ],
         ),
       ),
-    );
+      Positioned(
+        top: 0,
+        left: 0,
+        child: PaywallFloatingCloseButton(
+          theme: theme,
+          enabled: !controller.isBusy,
+          onClose: onClose,
+        ),
+      ),
+    ],
+  ),
+);
   }
 }
 

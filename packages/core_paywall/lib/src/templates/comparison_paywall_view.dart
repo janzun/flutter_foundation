@@ -38,45 +38,60 @@ class ComparisonPaywallView extends StatelessWidget {
 
     return Container(
       color: theme.resolveBackground(context),
-      child: SafeArea(
-        child: Column(
-          children: [
-            PaywallTopBar(
-              controller: controller,
-              theme: theme,
-              onClose: onClose,
-              onRestore: onRestore,
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (heroBuilder != null) ...[
-                      heroBuilder!(context),
-                      const SizedBox(height: 16),
-                    ] else ...[
-                      Text(
-                        controller.strings.title,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: textColor,
-                        ),
-                      ),
-                      if (controller.strings.subtitle != null &&
-                          controller.strings.subtitle!.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          controller.strings.subtitle!,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 14, color: secondaryColor),
-                        ),
-                      ],
-                      const SizedBox(height: 20),
-                    ],
+      child: Stack(
+        children: [
+          SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (heroBuilder != null) ...[
+                          heroBuilder!(context),
+                          const SizedBox(height: 16),
+                        ] else ...[
+                          SafeArea(
+                            bottom: false,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 52, 20, 0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    controller.strings.title,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.bold,
+                                      color: textColor,
+                                    ),
+                                  ),
+                                  if (controller.strings.subtitle != null &&
+                                      controller.strings.subtitle!.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      controller.strings.subtitle!,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: secondaryColor,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                        ],
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
                     if (features.isNotEmpty) ...[
                       _ComparisonTable(
                         features: features,
@@ -101,35 +116,52 @@ class ComparisonPaywallView extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                       ],
-                  ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  PaywallErrorBanner(message: controller.errorMessage),
-                  PaywallCtaButton(
-                    label: controller.resolvedCtaText,
-                    isLoading: controller.isPurchasing,
-                    enabled: selected != null && !controller.isRestoring,
-                    theme: theme,
-                    onPressed: onPurchase,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PaywallErrorBanner(message: controller.errorMessage),
+                      PaywallCtaButton(
+                        label: controller.resolvedCtaText,
+                        isLoading: controller.isPurchasing,
+                        enabled: selected != null && !controller.isRestoring,
+                        theme: theme,
+                        onPressed: onPurchase,
+                      ),
+                      const SizedBox(height: 10),
+                      PaywallLegalFooter(
+                        disclaimer: controller.resolvedLegalDisclaimer,
+                        strings: controller.strings,
+                        links: links,
+                        theme: theme,
+                        showRestore: controller.shouldShowRestore,
+                        isRestoring: controller.isRestoring,
+                        onRestore: onRestore,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 10),
-                  PaywallLegalFooter(
-                    disclaimer: controller.resolvedLegalDisclaimer,
-                    strings: controller.strings,
-                    links: links,
-                    theme: theme,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            child: PaywallFloatingCloseButton(
+              theme: theme,
+              enabled: !controller.isBusy,
+              onClose: onClose,
+            ),
+          ),
+        ],
       ),
     );
   }

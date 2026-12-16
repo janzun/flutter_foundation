@@ -60,7 +60,16 @@ void main() {
       ctrl.selectPlan(consumablePlan);
       expect(ctrl.resolvedCtaText, 'Buy Now · \$4.99');
       expect(ctrl.resolvedLegalDisclaimer, contains('consumable purchase'));
-      expect(ctrl.shouldShowRestore, isFalse);
+      expect(ctrl.shouldShowRestore, isTrue);
+
+      final noRestoreCtrl = PaywallController(
+        placement: 'credits',
+        template: PaywallTemplate.consumable,
+        plans: [consumablePlan],
+        strings: PaywallStrings.en(),
+        onPurchase: (_) async => const PaywallPurchaseResult.success(),
+      );
+      expect(noRestoreCtrl.shouldShowRestore, isFalse);
     });
 
     test('onBeforePurchase hook can cancel purchase flow cleanly', () async {
@@ -127,6 +136,7 @@ void main() {
 
       expect(find.text('Unlock Pro Access'), findsOneWidget);
       expect(find.text('Start 3-Day Free Trial'), findsOneWidget);
+      expect(find.text('Restore'), findsOneWidget);
       expect(events, contains(PaywallEventType.paywallShown));
 
       // Tap close -> triggers retention dialog once
@@ -191,6 +201,46 @@ void main() {
 
       expect(finalResult?.isPurchased, isTrue);
       expect(finalResult?.plan?.id, 'export_4k');
+    });
+
+    testWidgets('PaywallLegalFooter uses default and custom theme styles', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PaywallLegalFooter(
+              disclaimer: 'Auto renews',
+              strings: PaywallStrings.en(),
+              links: PaywallLinks(
+                termsUrl: 'https://example.com/terms',
+                privacyUrl: 'https://example.com/privacy',
+                onOpenUrl: (_) {},
+              ),
+              showRestore: true,
+              onRestore: () {},
+              theme: const PaywallTheme(
+                footerLinkStyle: TextStyle(
+                  fontSize: 14,
+                  decoration: TextDecoration.none,
+                  color: Colors.teal,
+                ),
+                disclaimerStyle: TextStyle(
+                  fontSize: 13,
+                  color: Colors.orange,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final restoreText = tester.widget<Text>(find.text('Restore'));
+      expect(restoreText.style?.fontSize, 14);
+      expect(restoreText.style?.decoration, TextDecoration.none);
+      expect(restoreText.style?.color, Colors.teal);
+
+      final disclaimerText = tester.widget<Text>(find.text('Auto renews'));
+      expect(disclaimerText.style?.fontSize, 13);
+      expect(disclaimerText.style?.color, Colors.orange);
     });
   });
 }

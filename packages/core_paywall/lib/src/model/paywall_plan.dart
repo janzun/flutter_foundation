@@ -13,6 +13,8 @@ class PaywallPlan {
   final int? trialDays;
   final String? ctaText;
   final String? description;
+  final String? headline;
+  final String? subheadline;
   final List<String>? specificPerks;
   final Map<String, dynamic>? extra;
 
@@ -27,6 +29,8 @@ class PaywallPlan {
     this.trialDays,
     this.ctaText,
     this.description,
+    this.headline,
+    this.subheadline,
     this.specificPerks,
     this.extra,
   });

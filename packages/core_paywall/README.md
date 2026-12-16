@@ -224,6 +224,7 @@ class PaywallTheme {
     Color? selectedCardColor, Color? textColor, Color? secondaryTextColor,
     Color? badgeColor, Color? badgeTextColor,
     double cardRadius = 16.0, double buttonRadius = 14.0,
+    TextStyle? footerLinkStyle, TextStyle? disclaimerStyle,
   });
 }
 ```

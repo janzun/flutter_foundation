@@ -28,6 +28,8 @@ class PaywallLegalFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final secondaryColor = theme.resolveSecondaryText(context);
+    final linkStyle = theme.resolveFooterLinkStyle(context);
+    final disclaimerStyle = theme.resolveDisclaimerStyle(context);
     final hasTerms = links.onOpenTerms != null ||
         (links.termsUrl != null && links.onOpenUrl != null);
     final hasPrivacy = links.onOpenPrivacy != null ||
@@ -36,30 +38,21 @@ class PaywallLegalFooter extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
-          child: Center(
-            child: Text(
-              disclaimer,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.4,
-                color: secondaryColor.withValues(alpha: 0.85),
-              ),
-            ),
-          ),
+        Text(
+          disclaimer,
+          textAlign: TextAlign.center,
+          style: disclaimerStyle,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Wrap(
           alignment: WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
+          spacing: 4,
           children: [
             if (showRestore && onRestore != null) ...[
               _FooterLink(
                 label: strings.restoreText,
-                color: secondaryColor,
+                style: linkStyle,
                 onTap: isRestoring ? null : onRestore,
               ),
               if (hasTerms || hasPrivacy) _DotDivider(color: secondaryColor),
@@ -67,7 +60,7 @@ class PaywallLegalFooter extends StatelessWidget {
             if (hasTerms) ...[
               _FooterLink(
                 label: strings.termsText,
-                color: secondaryColor,
+                style: linkStyle,
                 onTap: () {
                   if (links.onOpenTerms != null) {
                     links.onOpenTerms!();
@@ -81,7 +74,7 @@ class PaywallLegalFooter extends StatelessWidget {
             if (hasPrivacy)
               _FooterLink(
                 label: strings.privacyText,
-                color: secondaryColor,
+                style: linkStyle,
                 onTap: () {
                   if (links.onOpenPrivacy != null) {
                     links.onOpenPrivacy!();
@@ -99,12 +92,12 @@ class PaywallLegalFooter extends StatelessWidget {
 
 class _FooterLink extends StatelessWidget {
   final String label;
-  final Color color;
+  final TextStyle style;
   final VoidCallback? onTap;
 
   const _FooterLink({
     required this.label,
-    required this.color,
+    required this.style,
     this.onTap,
   });
 
@@ -114,15 +107,10 @@ class _FooterLink extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
         child: Text(
           label,
-          style: TextStyle(
-            fontSize: 12,
-            color: color,
-            decoration: TextDecoration.underline,
-            decorationColor: color.withValues(alpha: 0.5),
-          ),
+          style: style,
         ),
       ),
     );
