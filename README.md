@@ -8,7 +8,7 @@
 
 | Package (`pubspec` 依赖名) | 职责介绍 | 最新 Tag | 支持平台与特性 |
 | :--- | :--- | :--- | :--- |
-| **[`core_arch`](packages/core_arch)** | 架构基建：UDF MVVM、网络防御、0 权限沙盒 I/O、合规评分引导 | `arch@1.3.0` | 全平台 *(注：`FileUtil`/`PathUtil` 仅 Native，Web 禁调)* |
+| **[`core_arch`](packages/core_arch)** | 架构基建：UDF MVVM、网络防御、0 权限沙盒 I/O、合规评分引导、客服邮件与浏览器 | `arch@1.4.0` | 全平台 *(注：`FileUtil`/`PathUtil` 仅 Native，Web 禁调)* |
 | **[`core_backup`](packages/core_backup)** | 云端与本地备份：Isolate 流式 `.zip` + SHA-256、iCloud / Google Drive (`drive.appdata`) 双云同步、`isPro` 门禁、iOS 整机备份排除 | `backup@1.0.0` | iOS / Android / macOS *(不支持 Web)* |
 | **[`core_database`](packages/core_database)** | 结构化存储：基于 `isar_community` 的 NoSQL、代码优先 (Code-First)、跨表原子事务、防毁库安全快照还原 | `database@2.0.0` | iOS / Android / macOS / Windows *(不支持 Web)* |
 | **[`core_io`](packages/core_io)** | 跨端资产交互：原生相册选取/拍摄、文件另存为/下载、跨端流式 PickedFile | `io@1.0.1` | 全平台 (Mobile / Desktop / Web) |
@@ -34,7 +34,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.3.0
+      ref: arch@1.4.0
 
   core_backup:
     git:

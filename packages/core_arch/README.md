@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`arch@1.3.0`
+- **最新 Tag**：`arch@1.4.0`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`
   - ⚠️ **局部平台限制**：`FileUtil`、`PathUtil`、`FileDownloader` 依赖 `dart:io`，**仅支持 Native 端，Web 端严禁调用**；`BaseViewModel`、`Result`、`DioClient`、`SpUtil`、`ToastUtil`、`AdaptiveScaffold` 等支持全平台。
 
@@ -16,7 +16,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.3.0
+      ref: arch@1.4.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -258,7 +258,32 @@ class RateAppUtil {
 ```
 
 
-### 6. 响应式布局、多方位弹窗、四态与流畅微动效组件 (全平台可用)
+### 6. 客服邮件与网页浏览 (`SupportEmailUtil` / `BrowserUtil`)
+
+```dart
+/// 跨 App 复用的客服邮件唤起与诊断信息预填工具（自动采集版本/设备/系统信息，无邮件客户端时弹窗复制兜底）
+class SupportEmailUtil {
+  static const String defaultSupportEmail = 'support@janzun.com';
+
+  static Future<void> send({
+    required BuildContext context,
+    required String appName,
+    String supportEmail = defaultSupportEmail,
+    String category = 'Support',
+    String? planStatus,
+    String? userId,
+    Map<String, String>? extraDiagnostics,
+    String fallbackDialogTitle = 'Contact Support',
+  });
+}
+
+/// 跨平台网页链接打开工具（移动端默认应用内浏览器 SFSafariViewController / Chrome Custom Tabs，Web/桌面端外部打开）
+class BrowserUtil {
+  static Future<bool> open(String url, {bool inApp = true});
+}
+```
+
+### 7. 响应式布局、多方位弹窗、四态与流畅微动效组件 (全平台可用)
 
 ```dart
 /// 语义化 80/15/5 色彩 Token 扩展基类 (零默认审美绑定，与 02_APP_DESIGN.md 1:1 对齐)
