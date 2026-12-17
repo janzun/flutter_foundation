@@ -66,19 +66,15 @@ class RateAppUtil {
     }
   }
 
-  /// 用户主动评分（设置页“去评分”）：无门槛，优先系统原生评分，不可用时跳转商店详情页。
+  /// 用户主动评分（设置页“去评分”）：直接跳转至 App Store / Google Play 商店详情评价页。
   ///
+  /// 避免受系统 `requestReview()` 年度配额静默限流影响，确保点击后 100% 有反馈。
   /// iOS / macOS 跳转商店需传入 [appStoreId]（App Store 纯数字 ID）。
-  static Future<void> requestReview({String? appStoreId}) async {
+  static Future<void> openStoreListing({String? appStoreId}) async {
     try {
-      final client = _client();
-      if (await client.isAvailable()) {
-        await client.requestReview();
-      } else {
-        await client.openStoreListing(appStoreId: appStoreId);
-      }
+      await _client().openStoreListing(appStoreId: appStoreId);
     } catch (e) {
-      debugPrint('RateAppUtil.requestReview failed: $e');
+      debugPrint('RateAppUtil.openStoreListing failed: $e');
     }
   }
 

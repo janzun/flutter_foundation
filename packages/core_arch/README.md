@@ -252,8 +252,8 @@ class RateAppUtil {
   /// 业务高光点调用：计数 +1，满足 [事件次数/首次记录天数/冷却期/当前版本未唤起] 后唤起系统评分；返回是否发起请求
   static Future<bool> trigger({required String eventKey, int minEvents = 3, int minDays = 2, int coolDownDays = 60});
 
-  /// 设置页主动评分：无门槛，系统评分不可用时跳转商店（iOS 需 appStoreId）
-  static Future<void> requestReview({String? appStoreId});
+  /// 设置页主动评分：直接跳转商店详情评价页（不受系统配额限制，iOS 需 appStoreId）
+  static Future<void> openStoreListing({String? appStoreId});
 }
 ```
 

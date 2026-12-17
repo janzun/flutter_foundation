@@ -41,9 +41,11 @@ export 'theme/app_color_tokens.dart';
 export 'transitions/app_transitions.dart';
 
 // Utils
+export 'utils/browser_util.dart';
 export 'utils/dialog_util.dart';
 export 'utils/logger.dart';
 export 'utils/rate_app_util.dart';
+export 'utils/support_email_util.dart';
 export 'utils/toast_util.dart';
 
 // Widgets & UI-level Animations

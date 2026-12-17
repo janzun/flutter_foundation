@@ -77,12 +77,9 @@ void main() {
     expect(await fire(), isTrue);
   });
 
-  test('requestReview falls back to store listing', () async {
-    await RateAppUtil.requestReview(appStoreId: '123');
-    expect(fake.requests, 1);
-
-    fake.available = false;
-    await RateAppUtil.requestReview(appStoreId: '123');
+  test('openStoreListing opens store listing directly', () async {
+    await RateAppUtil.openStoreListing(appStoreId: '123');
+    expect(fake.requests, 0);
     expect(fake.storeOpens, 1);
   });
 }
