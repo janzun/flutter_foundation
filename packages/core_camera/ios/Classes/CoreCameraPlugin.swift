@@ -675,11 +675,20 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             result(FlutterError(code: "InvalidArgs", message: "filePath is required", details: nil))
             return
         }
-        guard let image = UIImage(contentsOfFile: filePath), let cgImage = image.cgImage else {
-            result(FlutterError(code: "FileNotFound", message: "Failed to read image at: \(filePath)", details: nil))
-            return
+        analysisQueue.async { [weak self] in
+            guard let self = self else { return }
+            guard let image = UIImage(contentsOfFile: filePath), let cgImage = image.cgImage else {
+                DispatchQueue.main.async {
+                    result(FlutterError(code: "FileNotFound", message: "Failed to read image at: \(filePath)", details: nil))
+                }
+                return
+            }
+            self.runFaceDetectionOnAnalysisQueue(
+                cgImage: cgImage,
+                orientation: self.cgImageOrientation(from: image.imageOrientation),
+                result: result
+            )
         }
-        performFaceDetection(cgImage: cgImage, orientation: cgImageOrientation(from: image.imageOrientation), result: result)
     }
 
     private func handleDetectFacesFromBytes(call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -688,17 +697,32 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             result(FlutterError(code: "InvalidArgs", message: "bytes data is required", details: nil))
             return
         }
-        guard let image = UIImage(data: typedData.data), let cgImage = image.cgImage else {
-            result(FlutterError(code: "DecodeFailed", message: "Failed to decode UIImage from bytes", details: nil))
-            return
+        let data = typedData.data
+        analysisQueue.async { [weak self] in
+            guard let self = self else { return }
+            guard let image = UIImage(data: data), let cgImage = image.cgImage else {
+                DispatchQueue.main.async {
+                    result(FlutterError(code: "DecodeFailed", message: "Failed to decode UIImage from bytes", details: nil))
+                }
+                return
+            }
+            self.runFaceDetectionOnAnalysisQueue(
+                cgImage: cgImage,
+                orientation: self.cgImageOrientation(from: image.imageOrientation),
+                result: result
+            )
         }
-        performFaceDetection(cgImage: cgImage, orientation: cgImageOrientation(from: image.imageOrientation), result: result)
     }
 
-    private func performFaceDetection(cgImage: CGImage, orientation: CGImagePropertyOrientation, result: @escaping FlutterResult) {
-        analysisQueue.async {
-            let width = CGFloat(cgImage.width)
-            let height = CGFloat(cgImage.height)
+    private func runFaceDetectionOnAnalysisQueue(cgImage: CGImage, orientation: CGImagePropertyOrientation, result: @escaping FlutterResult) {
+        // VNImageRequestHandler applies `orientation` before running Vision, so
+        // VNFaceObservation coordinates are in the oriented (upright) pixel space.
+        let isSwappedOrientation = orientation == .left ||
+            orientation == .right ||
+            orientation == .leftMirrored ||
+            orientation == .rightMirrored
+        let width = isSwappedOrientation ? CGFloat(cgImage.height) : CGFloat(cgImage.width)
+        let height = isSwappedOrientation ? CGFloat(cgImage.width) : CGFloat(cgImage.height)
 
             let request = VNDetectFaceLandmarksRequest { req, err in
                 if let err = err {
@@ -715,7 +739,7 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
                 var serializedFaces: [[String: Any]] = []
                 for obs in observations {
-                    if obs.confidence < 0.7 { continue }
+                    if obs.confidence < 0.65 { continue }
                     let box = obs.boundingBox
                     let left = box.origin.x * width
                     let bottom = (1.0 - box.origin.y) * height
@@ -789,7 +813,6 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                     result(FlutterError(code: "HandlerError", message: error.localizedDescription, details: nil))
                 }
             }
-        }
     }
 
     private func cgImageOrientation(from imageOrientation: UIImage.Orientation) -> CGImagePropertyOrientation {

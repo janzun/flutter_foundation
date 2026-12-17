@@ -43,6 +43,9 @@ final class VisionAnalyzers {
     ) {
         defer { isProcessingFace = false }
 
+        let ambientLuminance = Self.sampleAmbientLuminance(pixelBuffer: pixelBuffer)
+        let isAmbientDark = ambientLuminance < 72.0
+
         let request = VNDetectFaceLandmarksRequest { req, _ in
             let observations = (req.results as? [VNFaceObservation]) ?? []
             var serializedFaces: [[String: Any]] = []
@@ -111,8 +114,8 @@ final class VisionAnalyzers {
                 "type": "face",
                 "frameWidth": width,
                 "frameHeight": height,
-                "isAmbientDark": false,
-                "ambientLuminance": 128.0,
+                "isAmbientDark": isAmbientDark,
+                "ambientLuminance": ambientLuminance,
                 "faces": serializedFaces
             ])
         }
@@ -171,6 +174,77 @@ final class VisionAnalyzers {
 
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
         try? handler.perform([request])
+    }
+
+    private static func sampleAmbientLuminance(pixelBuffer: CVPixelBuffer) -> Double {
+        let lockResult = CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        guard lockResult == kCVReturnSuccess else { return 128.0 }
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        guard width > 0, height > 0 else { return 128.0 }
+
+        let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        let stepX = max(1, width / 8)
+        let stepY = max(1, height / 8)
+
+        if pixelFormat == kCVPixelFormatType_32BGRA, !CVPixelBufferIsPlanar(pixelBuffer) {
+            let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+            guard bytesPerRow >= width * 4,
+                  let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+                return 128.0
+            }
+            let buffer = baseAddress.assumingMemoryBound(to: UInt8.self)
+            var sum = 0.0
+            var count = 0
+
+            var y = 0
+            while y < height {
+                let rowOffset = y * bytesPerRow
+                var x = 0
+                while x < width {
+                    let offset = rowOffset + x * 4
+                    let b = Double(buffer[offset])
+                    let g = Double(buffer[offset + 1])
+                    let r = Double(buffer[offset + 2])
+                    sum += 0.299 * r + 0.587 * g + 0.114 * b
+                    count += 1
+                    x += stepX
+                }
+                y += stepY
+            }
+            return count > 0 ? (sum / Double(count)) : 128.0
+        }
+
+        if pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
+            pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange {
+            let planeWidth = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)
+            let planeHeight = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
+            let bytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
+            guard planeWidth > 0, planeHeight > 0, bytesPerRow >= planeWidth,
+                  let baseAddress = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else {
+                return 128.0
+            }
+            let buffer = baseAddress.assumingMemoryBound(to: UInt8.self)
+            var sum = 0.0
+            var count = 0
+
+            var y = 0
+            while y < planeHeight {
+                let rowOffset = y * bytesPerRow
+                var x = 0
+                while x < planeWidth {
+                    sum += Double(buffer[rowOffset + x])
+                    count += 1
+                    x += stepX
+                }
+                y += stepY
+            }
+            return count > 0 ? (sum / Double(count)) : 128.0
+        }
+
+        return 128.0
     }
 
     private static func mapSymbology(_ symbology: VNBarcodeSymbology) -> String {

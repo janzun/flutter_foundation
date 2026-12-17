@@ -6,10 +6,14 @@ import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.media.Image;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
+import androidx.exifinterface.media.ExifInterface;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import androidx.camera.core.ExperimentalGetImage;
@@ -26,6 +30,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -41,6 +47,8 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
 
   private static volatile Boolean mlKitAvailable;
   private static FaceDetector staticDetector;
+  private static final ExecutorService staticDecodeExecutor = Executors.newSingleThreadExecutor();
+  private static final Handler mainHandler = new Handler(Looper.getMainLooper());
 
   /**
    * 探测运行期是否包含 ML Kit Face Detection 依赖。
@@ -66,23 +74,71 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
       @Nullable Context context,
       @NonNull String filePath,
       @NonNull final StaticAnalysisCallback callback) throws IOException {
-    File file = new File(filePath);
-    InputImage image =
-        context != null
-            ? InputImage.fromFilePath(context, Uri.fromFile(file))
-            : InputImage.fromBitmap(BitmapFactory.decodeFile(filePath), 0);
-    detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
+    if (context != null) {
+      InputImage image = InputImage.fromFilePath(context, Uri.fromFile(new File(filePath)));
+      detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
+      return;
+    }
+    staticDecodeExecutor.execute(
+        () -> {
+          Bitmap bitmap = BitmapFactory.decodeFile(filePath);
+          if (bitmap == null) {
+            mainHandler.post(
+                () ->
+                    callback.onError(
+                        new IOException("Could not decode image file: " + filePath)));
+            return;
+          }
+          int rotationDegrees = 0;
+          try {
+            rotationDegrees = readExifRotationDegrees(new ExifInterface(filePath));
+          } catch (Exception ignored) {
+          }
+          InputImage image = InputImage.fromBitmap(bitmap, rotationDegrees);
+          detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
+        });
   }
 
   public static void detectFacesFromBytes(
-      @NonNull byte[] bytes, @NonNull final StaticAnalysisCallback callback) {
-    Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-    if (bitmap == null) {
-      callback.onError(new IllegalArgumentException("Could not decode byte array into Bitmap"));
-      return;
+      @NonNull final byte[] bytes, @NonNull final StaticAnalysisCallback callback) {
+    staticDecodeExecutor.execute(
+        () -> {
+          Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+          if (bitmap == null) {
+            mainHandler.post(
+                () ->
+                    callback.onError(
+                        new IllegalArgumentException("Could not decode byte array into Bitmap")));
+            return;
+          }
+          int rotationDegrees = 0;
+          try {
+            rotationDegrees =
+                readExifRotationDegrees(new ExifInterface(new ByteArrayInputStream(bytes)));
+          } catch (Exception ignored) {
+          }
+          InputImage image = InputImage.fromBitmap(bitmap, rotationDegrees);
+          detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
+        });
+  }
+
+  private static int readExifRotationDegrees(@NonNull ExifInterface exif) {
+    int orientation =
+        exif.getAttributeInt(
+            ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+    switch (orientation) {
+      case ExifInterface.ORIENTATION_ROTATE_90:
+      case ExifInterface.ORIENTATION_TRANSPOSE:
+        return 90;
+      case ExifInterface.ORIENTATION_ROTATE_180:
+      case ExifInterface.ORIENTATION_FLIP_VERTICAL:
+        return 180;
+      case ExifInterface.ORIENTATION_ROTATE_270:
+      case ExifInterface.ORIENTATION_TRANSVERSE:
+        return 270;
+      default:
+        return 0;
     }
-    InputImage image = InputImage.fromBitmap(bitmap, 0);
-    detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
   }
 
   private final FaceDetector faceDetector;
