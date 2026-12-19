@@ -747,7 +747,10 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                     let top = (1.0 - (box.origin.y + box.size.height)) * height
 
                     let yawDeg = -(obs.yaw?.doubleValue ?? 0.0) * (180.0 / .pi)
-                    let pitchDeg = (obs.pitch?.doubleValue ?? 0.0) * (180.0 / .pi)
+                    var pitchDeg = 0.0
+                    if #available(iOS 15.0, *) {
+                        pitchDeg = (obs.pitch?.doubleValue ?? 0.0) * (180.0 / .pi)
+                    }
                     let rollDeg = -(obs.roll?.doubleValue ?? 0.0) * (180.0 / .pi)
 
                     var faceMap: [String: Any] = [

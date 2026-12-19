@@ -1,4 +1,4 @@
-# core_camera (v2.1.1)
+# core_camera (v2.1.2)
 
 ## 1. 介绍
 高性能跨端原生相机底座（Android CameraX + iOS AVFoundation），专为**极致抓拍体验、零发热实时视觉分析与全业务相机复用**打造。
@@ -13,7 +13,7 @@
 - **插拔式零拷贝原生分析总线**：支持 `FaceAnalyzer`（人脸与环境光）与 `BarcodeAnalyzer`（连续多码扫描）动态多选开关；Android 端通过 Gradle 属性按需编译隔离（关闭时 **0 字节**依赖），iOS 端基于系统 `Vision.framework` 天然 **0 字节**包体增量。
 
 ## 2. 版本与支持平台
-- **版本**：`2.1.1`（推荐 Tag：`camera@2.1.1`，兼容 1.x 基础构造与 `takePicture`）
+- **版本**：`2.1.2`（推荐 Tag：`camera@2.1.2`，兼容 1.x 基础构造与 `takePicture`）
 - **支持平台**：`iOS 13.0+ / Android minSdk 23+`（原生相机，不支持 Desktop / Web）
 
 ## 3. 接入方式
@@ -24,7 +24,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_camera
-      ref: camera@2.1.1
+      ref: camera@2.1.2
 ```
 
 ## 4. 必要配置

@@ -1,6 +1,6 @@
 name: core_camera
 description: "High-performance native camera plugin (2.0.0) with ZSL & burst dual-track capture, native media/watermark pipeline, anti-distortion preview, and pluggable zero-copy vision analyzers."
-version: 2.1.1
+version: 2.1.2
 publish_to: 'none'
 
 environment:

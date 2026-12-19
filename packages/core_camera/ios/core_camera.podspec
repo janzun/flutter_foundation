@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'core_camera'
-  s.version          = '2.0.0'
+  s.version          = '2.1.2'
   s.summary          = 'High-performance native camera plugin with ZSL capture, dual-track burst, and zero-copy vision analysis.'
   s.description      = <<-DESC
 High-performance native camera plugin with Zero-Shutter-Lag capture, dual-track burst capture, native media processing, and pluggable zero-copy vision analysis.
