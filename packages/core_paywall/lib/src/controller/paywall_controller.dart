@@ -33,6 +33,7 @@ class PaywallController extends ChangeNotifier {
   bool _isRestoring = false;
   bool _disposed = false;
   String? _errorMessage;
+  bool _isRestoreError = false;
   bool _retentionShown = false;
 
   PaywallController({
@@ -89,6 +90,7 @@ class PaywallController extends ChangeNotifier {
   bool get isRestoring => _isRestoring;
   bool get isBusy => _isPurchasing || _isRestoring;
   String? get errorMessage => _errorMessage;
+  bool get isRestoreError => _isRestoreError;
   bool get hasRetentionShown => _retentionShown;
 
   @override
@@ -161,8 +163,9 @@ class PaywallController extends ChangeNotifier {
   }
 
   void clearError() {
-    if (_errorMessage == null) return;
+    if (_errorMessage == null && !_isRestoreError) return;
     _errorMessage = null;
+    _isRestoreError = false;
     notifyListeners();
   }
 
@@ -172,6 +175,7 @@ class PaywallController extends ChangeNotifier {
     if (plan == null || isBusy) return null;
 
     _errorMessage = null;
+    _isRestoreError = false;
     _isPurchasing = true;
     notifyListeners();
     _emit(PaywallEventType.purchaseClicked, planId: plan.id);
@@ -217,6 +221,7 @@ class PaywallController extends ChangeNotifier {
     if (onRestore == null || isBusy) return null;
 
     _errorMessage = null;
+    _isRestoreError = true;
     _isRestoring = true;
     notifyListeners();
     _emit(PaywallEventType.restoreClicked);

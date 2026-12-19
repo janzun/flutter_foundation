@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../model/paywall_theme.dart';
+import '../utils/paywall_error_localizer.dart';
 
 /// 付费墙通用 CTA 大按钮（带加载锁与圆角配置）。
 class PaywallCtaButton extends StatelessWidget {
@@ -106,16 +107,26 @@ class PaywallFloatingCloseButton extends StatelessWidget {
   }
 }
 
-/// 错误提示横幅。
+/// 错误提示横幅（内部自动本地化 RevenueCat / 商店原始错误信息）。
 class PaywallErrorBanner extends StatelessWidget {
   final String? message;
+  final bool isRestore;
 
-  const PaywallErrorBanner({super.key, this.message});
+  const PaywallErrorBanner({
+    super.key,
+    this.message,
+    this.isRestore = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (message == null || message!.isEmpty) return const SizedBox.shrink();
     final colorScheme = Theme.of(context).colorScheme;
+    final localized = PaywallErrorLocalizer.localize(
+      message!,
+      locale: Localizations.maybeLocaleOf(context),
+      isRestore: isRestore,
+    );
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
@@ -125,7 +136,7 @@ class PaywallErrorBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
-        message!,
+        localized,
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: 12, color: colorScheme.onErrorContainer),
       ),

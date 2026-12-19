@@ -17,7 +17,7 @@
 | **[`core_auth_google`](packages/core_auth_google)** (`core_auth`) | Google 渠道登录复用：Android/iOS/Web 原生 Google 授权，全量透传 `core_auth_base` | `auth_google@1.2.0` | Android / iOS / Web *(真实依赖名 `core_auth`)* |
 | **[`core_pay_base`](packages/core_pay_base)** | 统一支付基础抽象：`ProductInfo`、`Pay` 门面与 `BasePayService`（**禁 App 直连**） | `pay_base@1.3.0` | 全平台 *(纯抽象契约 / 禁直连)* |
 | **[`core_pay_revenuecat`](packages/core_pay_revenuecat)** | 支付实现：RevenueCat Purchases SDK 适配器、StoreProduct 统一转换 | `pay_revenuecat@1.3.0` | iOS / Android / macOS *(Web/Windows 待补充)* |
-| **[`core_paywall`](packages/core_paywall)** | 变现转化套件：5 套高转化模板、SKU 合规联动、退出挽留与漏斗事件 | `paywall@1.2.0` | 全平台 *(零包间依赖 / 纯 UI 引擎)* |
+| **[`core_paywall`](packages/core_paywall)** | 变现转化套件：5 套高转化模板、SKU 合规联动、退出挽留与漏斗事件 | `paywall@1.4.0` | 全平台 *(零包间依赖 / 纯 UI 引擎)* |
 | **[`core_analytics`](packages/core_analytics)** | 高性能埋点：统一网关协议 POST /v1/events、全自动路由停留统计、批量异步微任务队列 | `analytics@1.0.1` | 全平台 *(零第三方云 SDK 依赖)* |
 | **[`core_camera`](packages/core_camera)** | 原生极速相机：ZSL 双轨抓拍、原生媒体/水印流水线、防变形预览、零拷贝人脸/条码分析 | `camera@2.1.1` | iOS / Android |
 | **[`core_llm`](packages/core_llm)** | 统一大模型：Gemini 与 OpenAI Compatible 双适配器、流式输出、纪要提炼 SummaryHelper | `llm@1.0.0` | 全平台 |
@@ -52,7 +52,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_paywall
-      ref: paywall@1.2.0
+      ref: paywall@1.4.0
 
   core_auth:
     git:

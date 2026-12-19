@@ -251,7 +251,10 @@ class ClassicPaywallView extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  PaywallErrorBanner(message: controller.errorMessage),
+                  PaywallErrorBanner(
+                    message: controller.errorMessage,
+                    isRestore: controller.isRestoreError,
+                  ),
                   PaywallCtaButton(
                     label: controller.resolvedCtaText,
                     isLoading: controller.isPurchasing,

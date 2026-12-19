@@ -50,11 +50,17 @@ class PaywallLegalFooter extends StatelessWidget {
           spacing: 4,
           children: [
             if (showRestore && onRestore != null) ...[
-              _FooterLink(
-                label: strings.restoreText,
-                style: linkStyle,
-                onTap: isRestoring ? null : onRestore,
-              ),
+              if (isRestoring)
+                _RestoringIndicator(
+                  style: linkStyle,
+                  color: linkStyle.color ?? secondaryColor,
+                )
+              else
+                _FooterLink(
+                  label: strings.restoreText,
+                  style: linkStyle,
+                  onTap: onRestore,
+                ),
               if (hasTerms || hasPrivacy) _DotDivider(color: secondaryColor),
             ],
             if (hasTerms) ...[
@@ -112,6 +118,43 @@ class _FooterLink extends StatelessWidget {
           label,
           style: style,
         ),
+      ),
+    );
+  }
+}
+
+class _RestoringIndicator extends StatelessWidget {
+  final TextStyle style;
+  final Color color;
+
+  const _RestoringIndicator({
+    required this.style,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final locale = Localizations.maybeLocaleOf(context);
+    final isZh = locale?.languageCode.toLowerCase().startsWith('zh') ?? false;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 11,
+            height: 11,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.6,
+              color: color,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            isZh ? '恢复中...' : 'Restoring...',
+            style: style.copyWith(decoration: TextDecoration.none),
+          ),
+        ],
       ),
     );
   }

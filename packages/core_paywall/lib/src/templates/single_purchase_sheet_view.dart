@@ -127,7 +127,10 @@ class SinglePurchaseSheetView extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 18),
-            PaywallErrorBanner(message: controller.errorMessage),
+            PaywallErrorBanner(
+              message: controller.errorMessage,
+              isRestore: controller.isRestoreError,
+            ),
             PaywallCtaButton(
               label: controller.resolvedCtaText,
               isLoading: controller.isPurchasing,
