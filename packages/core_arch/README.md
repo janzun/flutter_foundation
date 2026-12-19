@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`arch@1.5.0`
+- **最新 Tag**：`arch@1.5.1`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`
   - ⚠️ **局部平台限制**：`FileUtil`、`PathUtil`、`FileDownloader` 依赖 `dart:io`，**仅支持 Native 端，Web 端严禁调用**；`BaseViewModel`、`Result`、`DioClient`、`SpUtil`、`ToastUtil`、`AdaptiveScaffold` 等支持全平台。
 
@@ -16,7 +16,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.5.0
+      ref: arch@1.5.1
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -60,8 +60,14 @@ class ConfirmSheetDialog extends StatelessWidget {
 }
 ```
 
-### 3. `BaseViewModel<S, E>` 与 `Result<T>.fold`
+### 3. `BaseViewModel<S, E>`、`@freezed` `BaseUiState` 与 `Result<T>.fold`
 ```dart
+@freezed
+class ExampleUiState extends BaseUiState with _$ExampleUiState {
+  const ExampleUiState._();
+  const factory ExampleUiState({@Default(ViewState.idle) ViewState viewState, Data? data}) = _ExampleUiState;
+}
+
 final res = await _repo.fetchData();
 res.fold(
   (data) => updateUiState((s) => s.copyWith(viewState: ViewState.success, data: data)),
@@ -76,7 +82,8 @@ res.fold(
 ### 1. MVVM 与架构核心
 
 ```dart
-/// 单向数据流 (UDF) 状态基类与瞬时事件基类（BaseUiState 强制子类配合 @freezed 实现 == 与 hashCode）
+/// 单向数据流 (UDF) 状态基类与瞬时事件基类（BaseUiState 强制子类使用 @freezed 生成 == / hashCode / toString，严禁手写）
+@immutable
 abstract class BaseUiState { const BaseUiState(); }
 abstract class BaseUiEvent { const BaseUiEvent(); }
 

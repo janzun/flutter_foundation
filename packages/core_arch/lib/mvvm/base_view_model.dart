@@ -11,13 +11,14 @@ import 'package:meta/meta.dart';
 /// 该基类应当被子类继承，用于承载页面的所有持久化状态。
 /// 
 /// 【强制规范】：
-/// 1. 必须配合 `Freezed` (`@freezed`) 使用，确保状态的不可变性 (Immutability) 与深度值相等性 (`==` / `hashCode`)。
+/// 1. 必须配合 `Freezed` (`@freezed`) 使用，**严禁手写子类**，以确保状态不可变性 (Immutability) 与深度值相等性 (`==` / `hashCode` / `toString`)。
 /// 2. 状态更新应当通过 `copyWith` 创建新实例，而非修改原有属性。
+@immutable
 abstract class BaseUiState {
   const BaseUiState();
 
-  /// 子类必须通过 `@freezed` 生成值相等性 (`operator ==` / `hashCode`)，
-  /// 以支撑 [BaseViewModel.updateUiState] 的状态变更去重。
+  /// 子类必须通过 `@freezed` 生成值相等性 (`operator ==` / `hashCode` / `toString`)，
+  /// 严禁手写省略或仅靠引用判等，以支撑 [BaseViewModel.updateUiState] 的状态变更去重。
   @override
   @mustBeOverridden
   bool operator ==(Object other);
@@ -25,6 +26,10 @@ abstract class BaseUiState {
   @override
   @mustBeOverridden
   int get hashCode;
+
+  @override
+  @mustBeOverridden
+  String toString();
 }
 
 /// -------------------------------------------------------------------------
