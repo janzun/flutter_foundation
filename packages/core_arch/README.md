@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`arch@1.4.0`
+- **最新 Tag**：`arch@1.5.0`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`
   - ⚠️ **局部平台限制**：`FileUtil`、`PathUtil`、`FileDownloader` 依赖 `dart:io`，**仅支持 Native 端，Web 端严禁调用**；`BaseViewModel`、`Result`、`DioClient`、`SpUtil`、`ToastUtil`、`AdaptiveScaffold` 等支持全平台。
 
@@ -16,7 +16,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.4.0
+      ref: arch@1.5.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -76,7 +76,7 @@ res.fold(
 ### 1. MVVM 与架构核心
 
 ```dart
-/// 单向数据流 (UDF) 状态基类与瞬时事件基类
+/// 单向数据流 (UDF) 状态基类与瞬时事件基类（BaseUiState 强制子类配合 @freezed 实现 == 与 hashCode）
 abstract class BaseUiState { const BaseUiState(); }
 abstract class BaseUiEvent { const BaseUiEvent(); }
 
@@ -218,6 +218,17 @@ class R2Uploader {
     void Function(int sent, int total)? onSendProgress,
     Duration timeout,
   });
+}
+
+/// 网络连通状态感知工具（支持全局同步读与 ValueListenable 订阅）
+class NetworkConnectivity {
+  static bool get isOnline;
+  static ValueListenable<bool> get isOnlineNotifier;
+  static Future<void> initialize();
+  static Future<bool> get isConnected;
+  static Future<List<ConnectivityResult>> get connectivityTypes;
+  static Stream<bool> get onConnectivityChanged;
+  static Future<void> dispose();
 }
 ```
 
