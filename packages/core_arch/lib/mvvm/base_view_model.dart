@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
 /// -------------------------------------------------------------------------
 /// [BaseUiState] - 页面状态基类
@@ -9,11 +10,21 @@ import 'package:flutter/foundation.dart';
 /// 
 /// 该基类应当被子类继承，用于承载页面的所有持久化状态。
 /// 
-/// 【最佳实践】：
-/// 1. 推荐配合 `Freezed` 插件使用，确保状态的不可变性 (Immutability)。
+/// 【强制规范】：
+/// 1. 必须配合 `Freezed` (`@freezed`) 使用，确保状态的不可变性 (Immutability) 与深度值相等性 (`==` / `hashCode`)。
 /// 2. 状态更新应当通过 `copyWith` 创建新实例，而非修改原有属性。
 abstract class BaseUiState {
   const BaseUiState();
+
+  /// 子类必须通过 `@freezed` 生成值相等性 (`operator ==` / `hashCode`)，
+  /// 以支撑 [BaseViewModel.updateUiState] 的状态变更去重。
+  @override
+  @mustBeOverridden
+  bool operator ==(Object other);
+
+  @override
+  @mustBeOverridden
+  int get hashCode;
 }
 
 /// -------------------------------------------------------------------------
