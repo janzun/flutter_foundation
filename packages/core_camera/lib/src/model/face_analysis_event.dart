@@ -43,6 +43,9 @@ class DetectedFace {
   final double? rightEyeX;
   final double? rightEyeY;
 
+  /// 张嘴程度归一化比例（上下唇内缘间距 / 人脸框高度）
+  final double? mouthOpenRatio;
+
   const DetectedFace({
     required this.boundingBox,
     required this.normalizedBox,
@@ -59,6 +62,7 @@ class DetectedFace {
     this.leftEyeY,
     this.rightEyeX,
     this.rightEyeY,
+    this.mouthOpenRatio,
   });
 
   factory DetectedFace.fromMap(Map<dynamic, dynamic> map, double frameWidth, double frameHeight) {
@@ -93,6 +97,7 @@ class DetectedFace {
       leftEyeY: (map['leftEyeY'] as num?)?.toDouble(),
       rightEyeX: (map['rightEyeX'] as num?)?.toDouble(),
       rightEyeY: (map['rightEyeY'] as num?)?.toDouble(),
+      mouthOpenRatio: (map['mouthOpenRatio'] as num?)?.toDouble(),
     );
   }
 }

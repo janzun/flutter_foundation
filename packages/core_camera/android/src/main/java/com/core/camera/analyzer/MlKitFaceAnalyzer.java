@@ -222,6 +222,28 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
                   }
                 }
 
+                // 提取上下唇内缘张口度 (mouthOpenGap / box.height)
+                FaceContour upperLipBottom = face.getContour(FaceContour.UPPER_LIP_BOTTOM);
+                FaceContour lowerLipTop = face.getContour(FaceContour.LOWER_LIP_TOP);
+                if (upperLipBottom != null
+                    && lowerLipTop != null
+                    && !upperLipBottom.getPoints().isEmpty()
+                    && !lowerLipTop.getPoints().isEmpty()
+                    && box.height() > 0) {
+                  double upperSum = 0.0;
+                  for (android.graphics.PointF pt : upperLipBottom.getPoints()) {
+                    upperSum += pt.y;
+                  }
+                  double lowerSum = 0.0;
+                  for (android.graphics.PointF pt : lowerLipTop.getPoints()) {
+                    lowerSum += pt.y;
+                  }
+                  double upperMeanY = upperSum / upperLipBottom.getPoints().size();
+                  double lowerMeanY = lowerSum / lowerLipTop.getPoints().size();
+                  double mouthOpenGap = Math.max(0.0, lowerMeanY - upperMeanY);
+                  faceMap.put("mouthOpenRatio", mouthOpenGap / (double) box.height());
+                }
+
                 serializedFaces.add(faceMap);
               }
               callback.onSuccess(serializedFaces);
