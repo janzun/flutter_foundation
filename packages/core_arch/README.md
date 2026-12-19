@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`arch@1.5.1`
+- **最新 Tag**：`arch@1.5.2`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`
   - ⚠️ **局部平台限制**：`FileUtil`、`PathUtil`、`FileDownloader` 依赖 `dart:io`，**仅支持 Native 端，Web 端严禁调用**；`BaseViewModel`、`Result`、`DioClient`、`SpUtil`、`ToastUtil`、`AdaptiveScaffold` 等支持全平台。
 
@@ -16,7 +16,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.5.1
+      ref: arch@1.5.2
 ```
 
 ## ⚙️ 必要配置 (Configuration)
