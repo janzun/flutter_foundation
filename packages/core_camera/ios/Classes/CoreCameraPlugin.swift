@@ -797,6 +797,10 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                         faceMap["chinY"] = chinPixelY
                     }
 
+                    if let mouthOpenRatio = VisionAnalyzers.computeMouthOpenRatio(for: obs) {
+                        faceMap["mouthOpenRatio"] = mouthOpenRatio
+                    }
+
                     serializedFaces.append(faceMap)
                 }
 

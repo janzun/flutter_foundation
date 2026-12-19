@@ -107,6 +107,10 @@ final class VisionAnalyzers {
                     faceMap["chinY"] = (1.0 - (box.origin.y + minNormY * box.size.height)) * height
                 }
 
+                if let mouthOpenRatio = Self.computeMouthOpenRatio(for: obs) {
+                    faceMap["mouthOpenRatio"] = mouthOpenRatio
+                }
+
                 serializedFaces.append(faceMap)
             }
 
@@ -174,6 +178,20 @@ final class VisionAnalyzers {
 
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
         try? handler.perform([request])
+    }
+
+    static func computeMouthOpenRatio(for observation: VNFaceObservation) -> Double? {
+        guard let innerLips = observation.landmarks?.innerLips,
+              !innerLips.normalizedPoints.isEmpty else {
+            return nil
+        }
+        var minY: CGFloat = 1.0
+        var maxY: CGFloat = 0.0
+        for pt in innerLips.normalizedPoints {
+            if pt.y < minY { minY = pt.y }
+            if pt.y > maxY { maxY = pt.y }
+        }
+        return max(0.0, Double(maxY - minY))
     }
 
     private static func sampleAmbientLuminance(pixelBuffer: CVPixelBuffer) -> Double {
