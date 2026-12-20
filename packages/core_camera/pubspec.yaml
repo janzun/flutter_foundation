@@ -2,6 +2,7 @@ name: core_camera
 description: "High-performance native camera plugin (2.0.0) with ZSL & burst dual-track capture, native media/watermark pipeline, anti-distortion preview, and pluggable zero-copy vision analyzers."
 version: 2.1.2
 publish_to: 'none'
+resolution: workspace
 
 environment:
   sdk: ^3.7.0
@@ -15,7 +16,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^5.0.0
+  flutter_lints: ^6.0.0
 
 flutter:
   plugin:

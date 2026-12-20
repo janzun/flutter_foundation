@@ -21,6 +21,20 @@ version: 1.0.0+1
 environment:
   sdk: ^3.12.2
 
+workspace:
+  - packages/core_analytics
+  - packages/core_arch
+  - packages/core_auth_apple
+  - packages/core_auth_base
+  - packages/core_backup
+  - packages/core_camera
+  - packages/core_database
+  - packages/core_io
+  - packages/core_llm
+  - packages/core_pay_base
+  - packages/core_pay_revenuecat
+  - packages/core_paywall
+
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
 # consider running `flutter pub upgrade --major-versions`. Alternatively,
@@ -40,6 +54,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  shared_preferences: ^2.3.4
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

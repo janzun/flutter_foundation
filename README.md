@@ -67,7 +67,7 @@ dependencies:
 
 所有在此仓库进行代码迭代的 Agent 必须严格遵循 [`.agents/rules/package_release_rules.md`](.agents/rules/package_release_rules.md) 中定义的 SOP 规范：
 
-1. **质量门禁**：改动后必须执行 `flutter analyze` 保持 0 issues，相关单测 100% 通过。
+1. **质量门禁**：发版前须在仓库根目录执行 `flutter pub get`（验证 Pub Workspace 下全量模块零 `dependency_overrides` 联合解析通过；若涉及 `core_auth_base` / `core_auth_google` 需额外在 `packages/core_auth_google` 单独验证），并执行 `flutter analyze` 保持 0 issues，相关单测 100% 通过。
 2. **版本号递增**：改动受影响 package 的 `pubspec.yaml` 版本号（遵循 SemVer 规范）。
 3. **双层 README 同步**：更新受影响 package `README.md`（严格遵循标准 **6 段式** 结构：介绍、最新 Tag 与支持平台、接入方式、必要配置、标准使用约束与极简接线范例、完整 API 列表），并同步更新本根 `README.md` 总表。
 4. **Git 打标发布**：每次版本发布必须打上 `<short_name>@<version>` 格式的 Git Tag 并推送到远程。

@@ -9,6 +9,8 @@
 任何 Agent 在完成功能新增或缺陷修复后，提交代码前必须严格执行以下四步闭环：
 
 1. **质量门禁与跨端安全核查 (Quality Gate)**:
+   - **Pub Workspace 全仓联合解析门禁**：本仓库已启用 Dart Pub Workspace（`packages/core_auth_google` 因同名 `core_auth` 互斥独立维护）。发版前必须在仓库根目录执行 `flutter pub get`，确保所有 12 个工作区包在**零 `dependency_overrides`** 下联合解析通过；若改动涉及 `core_auth_base` 或 `core_auth_google`，还必须单独执行 `cd packages/core_auth_google && flutter pub get && flutter analyze`。
+   - **库作者依赖约束原则**：底座属于基础库而非终端 App，针对高频公共插件（如 `package_info_plus`、`device_info_plus`、`connectivity_plus`、`go_router`、`freezed_annotation`、`intl` 等），在 API 兼容的前提下应优先声明**跨主版本兼容区间**或全仓对齐到同一主版本，严禁单包锁死旧主版本，亦严禁使用 `dependency_overrides` 掩盖主版本冲突。
    - 必须运行 `flutter analyze`，确保 0 errors、0 warnings。
    - 涉及核心逻辑改动的，必须执行对应包的 `flutter test`，确保测试 100% 通过。
    - **Web/WASM 安全铁律**：凡声明支持 Web 的 package，**严禁在顶层 `export` 链中无条件引入 `dart:io`**（必须使用 `if (dart.library.js_interop)` 条件导出/导入隔离，或使用 `kIsWeb` / `defaultTargetPlatform`）。
