@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`auth_base@1.2.0`
+- **最新 Tag**：`auth_base@1.3.0`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（纯 Dart + Supabase SDK，全平台可直接接入）
 
 ## 📦 接入方式 (Installation)
@@ -19,7 +19,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_auth_base
-      ref: auth_base@1.2.0
+      ref: auth_base@1.3.0
 ```
 
 ## 🎯 能力边界说明 (Capabilities)
@@ -158,6 +158,7 @@ enum AuthErrorCode {
   userNotFound,          // 用户不存在
   otpInvalid,            // 验证码错误或已过期
   oauthFailed,           // 第三方授权被取消或失败
+  oauthPending,          // 第三方 OAuth 登录跳转中（如 Web 端已发起页面重定向，等待回调完成）
   riskBlocked,           // 命中风控限制
   networkUnavailable,    // 网络异常
   internalError,         // 内部服务异常

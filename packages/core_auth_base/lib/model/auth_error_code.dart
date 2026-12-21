@@ -20,6 +20,9 @@ class AuthErrorCode {
   /// 第三方账号授权或绑定失败
   static const int oauthFailed = 20005;
 
+  /// 第三方 OAuth 登录跳转中（如 Web 端已发起页面重定向，等待回调完成）
+  static const int oauthPending = 20006;
+
   /// 服务端或系统内部异常
   static const int internalError = 10500;
 }

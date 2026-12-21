@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:core_auth_base/auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
@@ -104,4 +105,69 @@ void main() {
       client.dispose();
     });
   });
+
+  group('OAuth redirect helpers Test', () {
+    test('oauthPending error code is distinct from oauthFailed', () {
+      expect(AuthErrorCode.oauthPending, equals(20006));
+      expect(AuthErrorCode.oauthPending, isNot(equals(AuthErrorCode.oauthFailed)));
+    });
+
+    test('persistPendingAnonymousUid and consumePendingAnonymousUid round-trip and clear', () async {
+      SharedPreferences.setMockInitialValues({});
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-anon-key',
+      );
+      final service = _TestAuthService(
+        client: client,
+        appId: 'test-app-id',
+        debug: true,
+      );
+
+      await service.savePendingAnon('anon-uid-123');
+      expect(await service.takePendingAnon(), equals('anon-uid-123'));
+      // Consuming a second time returns null
+      expect(await service.takePendingAnon(), isNull);
+
+      // Saving empty/null clears existing value
+      await service.savePendingAnon('anon-uid-456');
+      await service.savePendingAnon(null);
+      expect(await service.takePendingAnon(), isNull);
+
+      service.dispose();
+      client.dispose();
+    });
+
+    test('runDirectAuth executes action and returns its result', () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-anon-key',
+      );
+      final service = _TestAuthService(
+        client: client,
+        appId: 'test-app-id',
+        debug: true,
+      );
+
+      final result = await service.executeDirect(() async => 42);
+      expect(result, equals(42));
+
+      service.dispose();
+      client.dispose();
+    });
+  });
+}
+
+class _TestAuthService extends BaseAuthService {
+  _TestAuthService({
+    required super.client,
+    required super.appId,
+    super.debug = true,
+  });
+
+  Future<void> savePendingAnon(String? uid) => persistPendingAnonymousUid(uid);
+
+  Future<String?> takePendingAnon() => consumePendingAnonymousUid();
+
+  Future<T> executeDirect<T>(Future<T> Function() action) => runDirectAuth(action);
 }

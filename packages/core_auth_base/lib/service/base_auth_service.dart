@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../model/auth_error_code.dart';
 import '../model/auth_result.dart';
@@ -24,6 +25,9 @@ abstract class BaseAuthService {
   /// 当前激活的数据库 Schema
   String get schema => debug ? 'common_test' : 'common';
 
+  static const String _pendingAnonymousUidKey =
+      'core_auth_pending_anonymous_uid';
+
   /// 档案同步中枢 (非空)
   final UserSyncService syncService;
 
@@ -32,6 +36,7 @@ abstract class BaseAuthService {
   UserData? _currentUser;
   StreamSubscription<AuthState>? _authSubscription;
   Future<AuthResult<UserData>>? _ongoingRetryRefresh;
+  int _directAuthInProgressCount = 0;
 
   BaseAuthService({
     required this.client,
@@ -69,7 +74,8 @@ abstract class BaseAuthService {
   Future<AuthResult<UserData>> restoreSession() async {
     final currentSupabaseUser = client.auth.currentUser;
     if (currentSupabaseUser != null) {
-      return await syncAndEmit();
+      final pendingAnonUid = await consumePendingAnonymousUid();
+      return await syncAndEmit(previousAnonymousUid: pendingAnonUid);
     }
     return AuthResult.failure(AuthErrorCode.unauthorized, '当前未登录');
   }
@@ -77,11 +83,16 @@ abstract class BaseAuthService {
   /// 匿名登录
   Future<AuthResult<UserData>> signInAnonymously() async {
     try {
-      final res = await client.auth.signInAnonymously();
-      if (res.user == null) {
-        return AuthResult.failure(AuthErrorCode.internalError, '匿名登录失败：未能获取用户凭证');
-      }
-      return await syncAndEmit();
+      return await runDirectAuth(() async {
+        final res = await client.auth.signInAnonymously();
+        if (res.user == null) {
+          return AuthResult.failure(
+            AuthErrorCode.internalError,
+            '匿名登录失败：未能获取用户凭证',
+          );
+        }
+        return await syncAndEmit();
+      });
     } catch (e, stack) {
       debugPrint('BaseAuthService.signInAnonymously failed: $e\n$stack');
       return AuthResult.failure(AuthErrorCode.internalError, '匿名登录异常: $e');
@@ -108,16 +119,18 @@ abstract class BaseAuthService {
     required String token,
   }) async {
     try {
-      final previousAnonUid = captureAnonymousUidIfAny();
-      final res = await client.auth.verifyOTP(
-        email: email.trim(),
-        token: token.trim(),
-        type: OtpType.email,
-      );
-      if (res.user == null && client.auth.currentUser == null) {
-        return AuthResult.failure(AuthErrorCode.otpInvalid, '邮箱验证码校验失败');
-      }
-      return await syncAndEmit(previousAnonymousUid: previousAnonUid);
+      return await runDirectAuth(() async {
+        final previousAnonUid = captureAnonymousUidIfAny();
+        final res = await client.auth.verifyOTP(
+          email: email.trim(),
+          token: token.trim(),
+          type: OtpType.email,
+        );
+        if (res.user == null && client.auth.currentUser == null) {
+          return AuthResult.failure(AuthErrorCode.otpInvalid, '邮箱验证码校验失败');
+        }
+        return await syncAndEmit(previousAnonymousUid: previousAnonUid);
+      });
     } catch (e, stack) {
       debugPrint('BaseAuthService.signInWithEmailOtp(email: $email) failed: $e\n$stack');
       return AuthResult.failure(AuthErrorCode.otpInvalid, '验证码错误或已过期');
@@ -234,6 +247,48 @@ abstract class BaseAuthService {
     return null;
   }
 
+  /// 在直接登录流程（如 `verifyOTP`、`signInWithIdToken`）期间抑制重复的 `signedIn` 事件同步
+  @protected
+  Future<T> runDirectAuth<T>(Future<T> Function() action) async {
+    _directAuthInProgressCount++;
+    try {
+      return await action();
+    } finally {
+      _directAuthInProgressCount--;
+    }
+  }
+
+  /// 在发起跨页 OAuth 重定向（如 Web `signInWithOAuth`）前持久化匿名 UID，供回调后合并资产
+  @protected
+  Future<void> persistPendingAnonymousUid(String? uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (uid != null && uid.isNotEmpty) {
+        await prefs.setString(_pendingAnonymousUidKey, uid);
+      } else {
+        await prefs.remove(_pendingAnonymousUidKey);
+      }
+    } catch (e, stack) {
+      debugPrint('BaseAuthService.persistPendingAnonymousUid failed: $e\n$stack');
+    }
+  }
+
+  /// 读取并清除跨页 OAuth 重定向前保存的匿名 UID
+  @protected
+  Future<String?> consumePendingAnonymousUid() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final uid = prefs.getString(_pendingAnonymousUidKey);
+      if (uid != null) {
+        await prefs.remove(_pendingAnonymousUidKey);
+      }
+      return (uid != null && uid.isNotEmpty) ? uid : null;
+    } catch (e, stack) {
+      debugPrint('BaseAuthService.consumePendingAnonymousUid failed: $e\n$stack');
+      return null;
+    }
+  }
+
   /// 同步数据库档案并触发 [userDataStream] 广播
   ///
   /// 若传入了 [previousAnonymousUid] 且登录后的新账号 UID 与之不同，
@@ -265,11 +320,25 @@ abstract class BaseAuthService {
     if (state.event == AuthChangeEvent.signedOut) {
       _currentUser = null;
       _userDataController.add(null);
-    } else if (state.event == AuthChangeEvent.tokenRefreshed && state.session?.user != null) {
+    } else if (state.event == AuthChangeEvent.signedIn &&
+        _directAuthInProgressCount == 0 &&
+        state.session?.user != null) {
+      _handleExternalSignedIn();
+    } else if (state.event == AuthChangeEvent.tokenRefreshed &&
+        state.session?.user != null) {
       syncAndEmit().catchError((e, stack) {
         debugPrint('BaseAuthService._onAuthStateChanged failed: $e\n$stack');
         return AuthResult<UserData>.failure(AuthErrorCode.internalError, '$e');
       });
+    }
+  }
+
+  Future<void> _handleExternalSignedIn() async {
+    try {
+      final pendingAnonUid = await consumePendingAnonymousUid();
+      await syncAndEmit(previousAnonymousUid: pendingAnonUid);
+    } catch (e, stack) {
+      debugPrint('BaseAuthService._handleExternalSignedIn failed: $e\n$stack');
     }
   }
 }
