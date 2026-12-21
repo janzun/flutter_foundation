@@ -33,6 +33,7 @@ workspace:
   - packages/core_llm
   - packages/core_pay_base
   - packages/core_pay_revenuecat
+  - packages/core_pay_web
   - packages/core_paywall
 
 # Dependencies specify other packages that your package needs in order to work.
