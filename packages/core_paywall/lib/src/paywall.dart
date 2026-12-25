@@ -11,6 +11,7 @@ import 'model/paywall_theme.dart';
 import 'templates/classic_paywall_view.dart';
 import 'templates/comparison_paywall_view.dart';
 import 'templates/consumable_paywall_view.dart';
+import 'templates/horizontal_paywall_view.dart';
 import 'templates/single_purchase_sheet_view.dart';
 import 'templates/timeline_paywall_view.dart';
 import 'widgets/paywall_retention_dialog.dart';
@@ -107,6 +108,50 @@ class Paywall {
     );
   }
 
+  /// 桌面/Web 居中圆角弹窗模式唤起付费墙（默认使用横向 3 列模板并保留挽留弹窗）。
+  static Future<PaywallResult> showDialog(
+    BuildContext context, {
+    required String placement,
+    required FutureOr<List<PaywallPlan>> plans,
+    required PaywallLinks links,
+    required PaywallPurchaseHandler onPurchase,
+    PaywallRestoreHandler? onRestore,
+    PaywallBeforePurchaseHook? onBeforePurchase,
+    PaywallEventCallback? onEvent,
+    PaywallTemplate template = PaywallTemplate.horizontal,
+    PaywallChannel channel = PaywallChannel.overseas,
+    PaywallStrings? strings,
+    PaywallTheme theme = const PaywallTheme(),
+    List<PaywallFeature> features = const [],
+    String? initialSelectedPlanId,
+    String? currentBalanceText,
+    RetentionConfig? retentionConfig,
+    WidgetBuilder? heroBuilder,
+    WidgetBuilder? contentBuilder,
+  }) {
+    return _launch(
+      context,
+      placement: placement,
+      plans: plans,
+      links: links,
+      onPurchase: onPurchase,
+      onRestore: onRestore,
+      onBeforePurchase: onBeforePurchase,
+      onEvent: onEvent,
+      template: template,
+      presentation: PaywallPresentation.dialog,
+      channel: channel,
+      strings: strings,
+      theme: theme,
+      features: features,
+      initialSelectedPlanId: initialSelectedPlanId,
+      currentBalanceText: currentBalanceText,
+      retentionConfig: retentionConfig,
+      heroBuilder: heroBuilder,
+      contentBuilder: contentBuilder,
+    );
+  }
+
   static Future<PaywallResult> _launch(
     BuildContext context, {
     required String placement,
@@ -138,6 +183,7 @@ class Paywall {
         (presentation == PaywallPresentation.auto &&
             (template == PaywallTemplate.consumable ||
                 template == PaywallTemplate.singlePurchase));
+    final bool isDialog = presentation == PaywallPresentation.dialog;
 
     final controller = PaywallController(
       placement: placement,
@@ -154,7 +200,43 @@ class Paywall {
 
     PaywallResult? result;
     try {
-      if (isBottomSheet) {
+      if (isDialog) {
+        result = await showGeneralDialog<PaywallResult>(
+          context: context,
+          barrierDismissible: false,
+          barrierLabel: 'Paywall',
+          barrierColor: Colors.black54,
+          transitionDuration: const Duration(milliseconds: 180),
+          pageBuilder: (ctx, _, _) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Dialog(
+                insetPadding: EdgeInsets.zero,
+                clipBehavior: Clip.antiAlias,
+                backgroundColor: theme.resolveBackground(ctx),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 960,
+                    maxHeight: 740,
+                  ),
+                  child: _PaywallHost(
+                    controller: controller,
+                    theme: theme,
+                    links: links,
+                    features: features,
+                    currentBalanceText: currentBalanceText,
+                    heroBuilder: heroBuilder,
+                    contentBuilder: contentBuilder,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      } else if (isBottomSheet) {
         result = await showModalBottomSheet<PaywallResult>(
           context: context,
           isScrollControlled: true,
@@ -296,6 +378,17 @@ class _PaywallHostState extends State<_PaywallHost> {
               );
             case PaywallTemplate.comparison:
               return ComparisonPaywallView(
+                controller: widget.controller,
+                theme: widget.theme,
+                links: widget.links,
+                features: widget.features,
+                heroBuilder: widget.heroBuilder,
+                onClose: _handleClose,
+                onPurchase: _handlePurchase,
+                onRestore: _handleRestore,
+              );
+            case PaywallTemplate.horizontal:
+              return HorizontalPaywallView(
                 controller: widget.controller,
                 theme: widget.theme,
                 links: widget.links,

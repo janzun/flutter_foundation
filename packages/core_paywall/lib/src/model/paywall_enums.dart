@@ -28,7 +28,10 @@ enum PaywallTemplate {
   singlePurchase,
 
   /// Free vs. Pro 极简权益对比表 (适合工具/效率/AI 类 App 全屏转化)
-  comparison;
+  comparison,
+
+  /// 桌面/Web 宽屏横向 3 列对比收银台 (窄屏自动回退竖向单列)
+  horizontal;
 
   static PaywallTemplate fromString(
     String? value, {
@@ -55,6 +58,9 @@ enum PaywallPresentation {
 
   /// 强制底部半弹窗
   bottomSheet,
+
+  /// 桌面/Web 居中圆角大弹窗 (保留 RetentionConfig 退出挽留)
+  dialog,
 }
 
 /// 商业渠道（当前实现 overseas，预留 domestic 扩展位）。
