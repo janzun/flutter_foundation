@@ -11,6 +11,6 @@ Stream<Uint8List> ioOpenFileRead(String path, [int? start, int? end]) =>
 Future<String> ioCopyOrWriteToPath({
   required String targetFilePath,
   String? sourcePath,
-  Future<Uint8List> Function()? readBytesFallback,
+  Stream<Uint8List> Function()? streamFallback,
 }) =>
     throw UnsupportedError('copyToPath is not supported on Web.');

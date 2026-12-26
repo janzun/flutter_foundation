@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`io@1.0.1`
+- **最新 Tag**：`io@1.0.2`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（全平台抹平差异）
 
 ## 📦 接入方式 (Installation)
@@ -15,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_io
-      ref: io@1.0.1
+      ref: io@1.0.2
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -32,24 +32,32 @@ dependencies:
 <!-- 仅当保存图片/视频到系统相册时需要 (仅添加权限) -->
 <key>NSPhotoLibraryAddUsageDescription</key>
 <string>需要将图片/视频保存到您的系统相册</string>
+<!-- 若传 albumName 保存到指定相簿，必须额外声明读写权限，否则 iOS 会触发 TCC 闪退 -->
+<key>NSPhotoLibraryUsageDescription</key>
+<string>需要将图片/视频保存到指定相簿</string>
 ```
 
+### macOS (`macos/Runner/*.entitlements` & `Info.plist`)
+- 启用 App Sandbox 时需在 `DebugProfile.entitlements` / `Release.entitlements` 中配置 `com.apple.security.files.user-selected.read-write`；存相册需声明 `NSPhotoLibraryAddUsageDescription` / `NSPhotoLibraryUsageDescription`。
+
 ### Android (`android/app/src/main/AndroidManifest.xml`)
-- **Android 10+ (API 29+)**: 存相册 (MediaStore) 与文件另存为 (SAF) **100% 零权限**，无需任何声明。
-- **Android 9 及以下 (API <= 28)** (可选兼容):
+- **Android 11+ (API 30+)**: 存相册 (MediaStore) 与文件另存为 (SAF) **100% 零权限**，无需任何声明。
+- **Android 10 及以下 (API <= 29)**（使用自定义 `albumName` 存相册或兼容 Android 9 时）:
 ```xml
-<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 ```
+并在 `<application>` 节点添加 `android:requestLegacyExternalStorage="true"`。
 
 ---
 
 ## 🧩 标准使用约束与极简接线范例 (Usage Contract)
 ```dart
 // 1. 跨端选取文件 (返回流式 PickedFile，Web 与 Native 通用)
-final pickRes = await PickUtil.pickFiles(allowedExtensions: ["pdf"]);
-final bytes = await pickRes.data!.first.readBytes();
+final pickRes = await PickUtil.pickFile(allowedExtensions: ['pdf']);
+if (!pickRes.isSuccess) return;
+final bytes = await pickRes.data!.readBytes();
 // 2. 跨端另存为 / 浏览器下载
-await SaveUtil.saveBytesAsFile(bytes: bytes, fileName: "output.pdf");
+await SaveUtil.saveBytesAsFile(bytes: bytes, fileName: 'output.pdf');
 ```
 
 ---
@@ -84,6 +92,7 @@ class PickedFile {
   final String? path;         // 本地物理路径 (Web 为 null)
   final String? mimeType;     // MIME 类型
   bool get isWeb;             // 是否运行在 Web 平台
+  bool get hasLocalPath;      // 是否具备本地物理路径 (Web/SAF/内存为 false)
   String get readableSize;    // 人类可读大小 (如 "2.4 MB")
 
   /// 读取全量字节 (Web 返回内存字节，Native 惰性读磁盘)
@@ -148,8 +157,11 @@ class PickUtil {
   /// 选取多个通用文件
   static Future<IOResult<List<PickedFile>>> pickMultipleFiles({List<String>? allowedExtensions});
 
-  /// 选取本地目录路径 (仅 Desktop / Android 支持，Web/iOS 返 cancelled)
+  /// 选取本地目录路径 (Desktop / Android / iOS 支持，Web 返 IOErrorType.unsupported)
   static Future<IOResult<String>> pickDirectory();
+
+  /// 清理移动端文件选择器产生的临时缓存文件
+  static Future<IOResult<void>> clearTemporaryFiles();
 }
 ```
 

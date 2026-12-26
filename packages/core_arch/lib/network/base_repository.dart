@@ -31,6 +31,12 @@ abstract class BaseRepository {
           message: response.message ?? '业务处理失败',
         );
       }
+      if (response.data == null && null is! T) {
+        throw AppException(
+          code: 'EMPTY_DATA',
+          message: response.message ?? '响应数据为空',
+        );
+      }
       return response.data as T;
     });
   }

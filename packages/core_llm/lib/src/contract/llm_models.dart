@@ -34,8 +34,8 @@ class LlmChatMessage {
 class LlmRequest {
   final List<LlmChatMessage> messages;
   final String? systemPrompt;
-  final double temperature;
-  final int maxTokens;
+  final double? temperature;
+  final int? maxTokens;
   final Map<String, dynamic>? extraParams;
 
   const LlmRequest({
@@ -50,14 +50,16 @@ class LlmRequest {
   factory LlmRequest.prompt(
     String userPrompt, {
     String? systemPrompt,
-    double? temperature,
-    int? maxTokens,
+    double? temperature = 0.3,
+    int? maxTokens = 2048,
+    Map<String, dynamic>? extraParams,
   }) {
     return LlmRequest(
       messages: [LlmChatMessage.user(userPrompt)],
       systemPrompt: systemPrompt,
-      temperature: temperature ?? 0.3,
-      maxTokens: maxTokens ?? 2048,
+      temperature: temperature,
+      maxTokens: maxTokens,
+      extraParams: extraParams,
     );
   }
 }

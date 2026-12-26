@@ -188,9 +188,12 @@ class CameraController extends ValueNotifier<CameraValue> {
   final ResolutionPreset resolutionPreset;
   final CameraAspectRatio aspectRatio;
   final bool enableAudio;
-  final Set<AnalyzerType> analyzers;
+  Set<AnalyzerType> _analyzers;
   final bool enableFaceAutoFocus;
   final bool enableBurstCapture;
+
+  /// 当前已启用的视觉分析器集合（只读快照，会随 [setAnalyzers] 动态更新）
+  Set<AnalyzerType> get analyzers => Set<AnalyzerType>.unmodifiable(_analyzers);
 
   bool _isDisposed = false;
   StreamSubscription<dynamic>? _analysisSubscription;
@@ -205,7 +208,7 @@ class CameraController extends ValueNotifier<CameraValue> {
     this.resolutionPreset = ResolutionPreset.max,
   ])  : aspectRatio = CameraAspectRatio.ratio4_3,
         enableAudio = false,
-        analyzers = const {AnalyzerType.faceDetection},
+        _analyzers = const {AnalyzerType.faceDetection},
         enableFaceAutoFocus = true,
         enableBurstCapture = true,
         super(CameraValue.uninitialized(description));
@@ -219,7 +222,7 @@ class CameraController extends ValueNotifier<CameraValue> {
     AnalyzerMode analyzerMode = AnalyzerMode.faceDetection,
     this.enableFaceAutoFocus = true,
     this.enableBurstCapture = true,
-  })  : analyzers = analyzerMode == AnalyzerMode.none
+  })  : _analyzers = analyzerMode == AnalyzerMode.none
             ? const {}
             : const {AnalyzerType.faceDetection},
         super(CameraValue.uninitialized(description));
@@ -230,10 +233,11 @@ class CameraController extends ValueNotifier<CameraValue> {
     this.resolutionPreset = ResolutionPreset.max,
     this.aspectRatio = CameraAspectRatio.ratio4_3,
     this.enableAudio = false,
-    this.analyzers = const {},
+    Set<AnalyzerType> analyzers = const {},
     this.enableFaceAutoFocus = true,
     this.enableBurstCapture = true,
-  }) : super(CameraValue.uninitialized(description));
+  })  : _analyzers = Set<AnalyzerType>.of(analyzers),
+        super(CameraValue.uninitialized(description));
 
   /// 原生纹理 ID
   int get textureId => value.textureId;
@@ -258,7 +262,9 @@ class CameraController extends ValueNotifier<CameraValue> {
   }
 
   Future<void> _performInitialize() async {
-    if (_isDisposed) return;
+    if (_isDisposed) {
+      throw const CameraException('Disposed', 'CameraController was disposed before initialization');
+    }
     try {
       final Map<dynamic, dynamic>? reply = await _kMethodChannel.invokeMethod<Map<dynamic, dynamic>>(
         'initialize',
@@ -268,13 +274,19 @@ class CameraController extends ValueNotifier<CameraValue> {
           'sensorOrientation': description.sensorOrientation,
           'resolutionPreset': resolutionPreset.name,
           'aspectRatio': aspectRatio.wireValue,
-          'analyzers': analyzers.map((e) => e.name).toList(),
+          'analyzers': _analyzers.map((e) => e.name).toList(),
           'enableFaceAutoFocus': enableFaceAutoFocus,
           'enableBurstCapture': enableBurstCapture,
         },
       );
 
-      if (_isDisposed || reply == null) return;
+      if (_isDisposed) {
+        await _performNativeDispose();
+        throw const CameraException('Disposed', 'CameraController was disposed during initialization');
+      }
+      if (reply == null) {
+        throw const CameraException('CameraInitError', 'Native initialize returned empty reply');
+      }
 
       final int texId = (reply['textureId'] as num?)?.toInt() ?? -1;
       final double previewW = (reply['previewWidth'] as num?)?.toDouble() ?? 1440.0;
@@ -285,9 +297,13 @@ class CameraController extends ValueNotifier<CameraValue> {
 
       final capabilities = await _fetchCapabilitiesSafe();
 
-      if (_isDisposed) return;
+      if (_isDisposed) {
+        await _performNativeDispose();
+        throw const CameraException('Disposed', 'CameraController was disposed during initialization');
+      }
       value = value.copyWith(
         isInitialized: true,
+        isPreviewPaused: false,
         textureId: texId,
         previewSize: Size(previewW, previewH),
         handlesCropAndRotation: handlesCropAndRotation,
@@ -300,7 +316,7 @@ class CameraController extends ValueNotifier<CameraValue> {
         ),
       );
 
-      if (analyzers.isNotEmpty) {
+      if (_analyzers.isNotEmpty) {
         _startListeningAnalysisStream();
       }
     } on PlatformException catch (e) {
@@ -398,7 +414,9 @@ class CameraController extends ValueNotifier<CameraValue> {
         'setAnalyzers',
         {'analyzers': nextAnalyzers.map((e) => e.name).toList()},
       );
-      if (nextAnalyzers.isEmpty) {
+      if (_isDisposed) return;
+      _analyzers = Set<AnalyzerType>.of(nextAnalyzers);
+      if (_analyzers.isEmpty) {
         await _analysisSubscription?.cancel();
         _analysisSubscription = null;
       } else if (_analysisSubscription == null) {
@@ -431,6 +449,9 @@ class CameraController extends ValueNotifier<CameraValue> {
   Future<CaptureResult> captureBurstFrame([CaptureProcessOptions? options]) async {
     if (_isDisposed || !value.isInitialized) {
       throw const CameraException('NotInitialized', 'CameraController is not initialized');
+    }
+    if (value.isPreviewPaused) {
+      throw const CameraException('PreviewPaused', 'Cannot capture burst frame while preview is paused');
     }
     try {
       final raw = await _kMethodChannel.invokeMethod<Map<dynamic, dynamic>>(
@@ -588,21 +609,37 @@ class CameraController extends ValueNotifier<CameraValue> {
   Future<void> _performNativeDispose() async {
     await _analysisSubscription?.cancel();
     _analysisSubscription = null;
+    if (!_isDisposed && (value.isInitialized || value.textureId >= 0)) {
+      value = value.copyWith(
+        isInitialized: false,
+        isTakingPicture: false,
+        isPreviewPaused: false,
+        textureId: -1,
+      );
+    }
     try {
       await _kMethodChannel.invokeMethod<void>('dispose');
     } catch (_) {}
   }
 
   @override
+  void notifyListeners() {
+    if (_isDisposed) return;
+    super.notifyListeners();
+  }
+
+  @override
   Future<void> dispose() async {
     if (_isDisposed) return;
     _isDisposed = true;
+    super.dispose();
+    await _analysisSubscription?.cancel();
+    _analysisSubscription = null;
     await _faceAnalysisController.close();
     await _barcodeAnalysisController.close();
     await CameraSessionGuard.instance.releaseSession(
       token: this,
       onDispose: _performNativeDispose,
     );
-    super.dispose();
   }
 }

@@ -113,11 +113,14 @@ class _JsWebCheckoutBridge implements WebCheckoutBridge {
         if (session.customData.isNotEmpty) 'customData': session.customData,
       }.jsify()!;
 
-      final promise = bridge.callMethod<JSPromise<JSAny?>>(
+      final rawResult = bridge.callMethod<JSAny?>(
         'openCreemCheckout'.toJS,
         payload,
       );
-      final dartValue = (await promise.toDart)?.dartify();
+      if (rawResult == null || !rawResult.isA<JSPromise>()) {
+        return _parseOutcome(rawResult?.dartify(), fallbackLabel: 'Creem');
+      }
+      final dartValue = (await (rawResult as JSPromise<JSAny?>).toDart)?.dartify();
       return _parseOutcome(dartValue, fallbackLabel: 'Creem');
     } catch (e) {
       return WebCheckoutOutcome.failed('Creem checkout error: $e');
@@ -147,11 +150,14 @@ class _JsWebCheckoutBridge implements WebCheckoutBridge {
         if (session.customData.isNotEmpty) 'customData': session.customData,
       }.jsify()!;
 
-      final promise = bridge.callMethod<JSPromise<JSAny?>>(
+      final rawResult = bridge.callMethod<JSAny?>(
         'openPaddleCheckout'.toJS,
         payload,
       );
-      final dartValue = (await promise.toDart)?.dartify();
+      if (rawResult == null || !rawResult.isA<JSPromise>()) {
+        return _parseOutcome(rawResult?.dartify(), fallbackLabel: 'Paddle');
+      }
+      final dartValue = (await (rawResult as JSPromise<JSAny?>).toDart)?.dartify();
       return _parseOutcome(dartValue, fallbackLabel: 'Paddle');
     } catch (e) {
       return WebCheckoutOutcome.failed('Paddle checkout error: $e');
@@ -163,10 +169,19 @@ class _JsWebCheckoutBridge implements WebCheckoutBridge {
     required String bridgeName,
     required WebPayProvider provider,
   }) {
-    final raw = globalContext.getProperty(bridgeName.toJS);
-    if (raw == null || raw.isUndefinedOrNull) return;
-    final bridge = raw as JSObject;
-    bridge.callMethod<JSAny?>('closeCheckout'.toJS, provider.name.toJS);
+    try {
+      final raw = globalContext.getProperty(bridgeName.toJS);
+      if (raw == null || raw.isUndefinedOrNull || !raw.isA<JSObject>()) return;
+      final bridge = raw as JSObject;
+      if (!bridge.hasProperty('closeCheckout'.toJS).toDart) return;
+      bridge.callMethod<JSAny?>('closeCheckout'.toJS, provider.name.toJS);
+    } catch (_) {}
+  }
+
+  static String? _nonEmptyString(Object? value) {
+    if (value == null) return null;
+    final str = value.toString().trim();
+    return str.isEmpty ? null : str;
   }
 
   WebCheckoutOutcome _parseOutcome(
@@ -178,11 +193,11 @@ class _JsWebCheckoutBridge implements WebCheckoutBridge {
         '$fallbackLabel bridge returned an invalid response.',
       );
     }
-    final status = (raw['status'] as String?)?.trim().toLowerCase();
-    final transactionId = (raw['transactionId'] as String?)?.trim() ??
-        (raw['checkoutId'] as String?)?.trim();
-    final message = (raw['errorMessage'] as String?)?.trim() ??
-        (raw['message'] as String?)?.trim();
+    final status = _nonEmptyString(raw['status'])?.toLowerCase();
+    final transactionId = _nonEmptyString(raw['transactionId']) ??
+        _nonEmptyString(raw['checkoutId']);
+    final message = _nonEmptyString(raw['errorMessage']) ??
+        _nonEmptyString(raw['message']);
 
     switch (status) {
       case 'completed':

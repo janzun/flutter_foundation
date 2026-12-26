@@ -7,6 +7,8 @@ import 'dio_client.dart';
 class FileDownloader {
   FileDownloader._();
 
+  static int _tempSeq = 0;
+
   /// 下载远程文件到本地指定路径
   ///
   /// - [urlPath]: 远程下载链接
@@ -30,12 +32,10 @@ class FileDownloader {
         await parentDir.create(recursive: true);
       }
 
-      // 临时文件隔离防损坏
-      final tempFilePath = '$savePath.download_tmp';
+      // 唯一临时文件隔离防并发碰撞与损坏
+      final tempFilePath =
+          '$savePath.${DateTime.now().microsecondsSinceEpoch}.${_tempSeq++}.download_tmp';
       final tempFile = File(tempFilePath);
-      if (tempFile.existsSync()) {
-        await tempFile.delete();
-      }
 
       final downloadDio = Dio(
         BaseOptions(
@@ -54,10 +54,7 @@ class FileDownloader {
           deleteOnError: deleteOnError,
         );
 
-        // 下载完整完成后原子重命名
-        if (targetFile.existsSync()) {
-          await targetFile.delete();
-        }
+        // 下载完整完成后直接原子重命名替换（严禁先删目标文件造成数据丢失窗口）
         final renamedFile = await tempFile.rename(savePath);
         return renamedFile;
       } catch (e) {
@@ -67,6 +64,8 @@ class FileDownloader {
           } catch (_) {}
         }
         rethrow;
+      } finally {
+        downloadDio.close();
       }
     });
   }

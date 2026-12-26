@@ -23,13 +23,16 @@ class PaywallCtaButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final primary = theme.resolvePrimary(context);
-    return SizedBox(
-      width: double.infinity,
-      height: 52,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: double.infinity,
+        minHeight: 52,
+      ),
       child: FilledButton(
         onPressed: (enabled && !isLoading) ? onPressed : null,
         style: FilledButton.styleFrom(
           backgroundColor: primary,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(theme.buttonRadius),
           ),
@@ -45,7 +48,8 @@ class PaywallCtaButton extends StatelessWidget {
               )
             : Text(
                 label,
-                maxLines: 1,
+                textAlign: TextAlign.center,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 16,
@@ -88,8 +92,8 @@ class PaywallFloatingCloseButton extends StatelessWidget {
           child: InkWell(
             onTap: enabled ? onClose : null,
             child: SizedBox(
-              width: 36,
-              height: 36,
+              width: 44,
+              height: 44,
               child: Semantics(
                 button: true,
                 label: 'Close',
@@ -111,11 +115,13 @@ class PaywallFloatingCloseButton extends StatelessWidget {
 class PaywallErrorBanner extends StatelessWidget {
   final String? message;
   final bool isRestore;
+  final bool isLoadError;
 
   const PaywallErrorBanner({
     super.key,
     this.message,
     this.isRestore = false,
+    this.isLoadError = false,
   });
 
   @override
@@ -126,6 +132,7 @@ class PaywallErrorBanner extends StatelessWidget {
       message!,
       locale: Localizations.maybeLocaleOf(context),
       isRestore: isRestore,
+      isLoadError: isLoadError,
     );
     return Container(
       width: double.infinity,

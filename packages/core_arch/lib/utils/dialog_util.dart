@@ -75,10 +75,8 @@ class DialogUtil {
         };
       },
       transitionBuilder: (ctx, animation, secondaryAnimation, child) {
-        final curvedAnimation = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
+        final curvedAnimation = animation.drive(
+          CurveTween(curve: Curves.easeOutCubic),
         );
 
         return switch (position) {

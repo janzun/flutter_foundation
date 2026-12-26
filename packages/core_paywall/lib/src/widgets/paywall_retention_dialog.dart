@@ -7,22 +7,29 @@ import '../model/paywall_theme.dart';
 class PaywallRetentionDialog extends StatelessWidget {
   final RetentionConfig config;
   final PaywallTheme theme;
+  final String? disclaimer;
 
   const PaywallRetentionDialog({
     super.key,
     required this.config,
     this.theme = const PaywallTheme(),
+    this.disclaimer,
   });
 
   static Future<bool> show(
     BuildContext context, {
     required RetentionConfig config,
     PaywallTheme theme = const PaywallTheme(),
+    String? disclaimer,
   }) async {
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => PaywallRetentionDialog(config: config, theme: theme),
+      builder: (_) => PaywallRetentionDialog(
+        config: config,
+        theme: theme,
+        disclaimer: disclaimer,
+      ),
     );
     return result ?? false;
   }
@@ -40,6 +47,7 @@ class PaywallRetentionDialog extends StatelessWidget {
             : 'Continue');
 
     return AlertDialog(
+      scrollable: true,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(theme.cardRadius),
       ),
@@ -101,10 +109,13 @@ class PaywallRetentionDialog extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 2,
                     children: [
-                      if (offer.originalPrice != null) ...[
+                      if (offer.originalPrice != null)
                         Text(
                           offer.originalPrice!,
                           style: TextStyle(
@@ -113,8 +124,6 @@ class PaywallRetentionDialog extends StatelessWidget {
                             decoration: TextDecoration.lineThrough,
                           ),
                         ),
-                        const SizedBox(width: 6),
-                      ],
                       Text(
                         offer.localizedPrice,
                         style: TextStyle(
@@ -127,6 +136,14 @@ class PaywallRetentionDialog extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ],
+          if (disclaimer != null && disclaimer!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              disclaimer!,
+              textAlign: TextAlign.center,
+              style: theme.resolveDisclaimerStyle(context),
             ),
           ],
         ],

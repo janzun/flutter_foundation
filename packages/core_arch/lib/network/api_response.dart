@@ -23,9 +23,17 @@ class ApiResponse<T> {
     Map<String, dynamic> json,
     T Function(Object? json) fromJsonT,
   ) {
+    final rawCode = json['code'] ?? json['status'];
+    final parsedCode = switch (rawCode) {
+      int v => v,
+      num v => v.toInt(),
+      String s => int.tryParse(s) ?? 200,
+      _ => 200,
+    };
+    final rawMsg = json['message'] ?? json['msg'];
     return ApiResponse<T>(
-      code: json['code'] as int? ?? (json['status'] as int? ?? 200),
-      message: json['message'] as String? ?? json['msg'] as String?,
+      code: parsedCode,
+      message: rawMsg?.toString(),
       data: json['data'] != null ? fromJsonT(json['data']) : null,
     );
   }

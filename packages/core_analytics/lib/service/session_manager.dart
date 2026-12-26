@@ -37,8 +37,9 @@ class SessionManager with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      _lastPausedAt = DateTime.now();
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
+      // 使用 ??= 防止移动端 paused -> hidden -> resumed 覆盖真实退后台时间，同时兼容 Web 端仅触发 hidden 的机制
+      _lastPausedAt ??= DateTime.now();
     } else if (state == AppLifecycleState.resumed) {
       if (_lastPausedAt != null) {
         final backgroundDuration = DateTime.now().difference(_lastPausedAt!);

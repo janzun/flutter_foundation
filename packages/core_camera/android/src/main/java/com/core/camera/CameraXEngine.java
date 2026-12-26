@@ -3,6 +3,7 @@ package com.core.camera;
 import android.app.Activity;
 import android.content.Context;
 import android.hardware.camera2.CameraCharacteristics;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -62,6 +63,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -92,7 +94,10 @@ public class CameraXEngine {
   private final List<NativeFrameAnalyzer> activeAnalyzers = new CopyOnWriteArrayList<>();
   private final AtomicReference<BurstRequest> pendingBurstRequest = new AtomicReference<>(null);
   private final AtomicBoolean isPreviewPaused = new AtomicBoolean(false);
+  private final AtomicLong sessionGeneration = new AtomicLong(0L);
 
+  @Nullable private CameraSelector currentCameraSelector;
+  @Nullable private AspectRatioStrategy currentAspectRatioStrategy;
   private String currentAspectRatioStr = "4:3";
   private boolean isFrontFacing = false;
   private boolean enableFaceAutoFocus = true;
@@ -227,15 +232,23 @@ public class CameraXEngine {
 
     final LifecycleOwner lifecycleOwner = (LifecycleOwner) activity;
     final Context ctx = activity;
+    final long initGen = sessionGeneration.incrementAndGet();
 
     ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(ctx);
     future.addListener(
         () -> {
+          if (initGen != sessionGeneration.get()
+              || !(activity instanceof LifecycleOwner)
+              || activity.isFinishing()
+              || activity.isDestroyed()) {
+            result.error("CameraInitCancelled", "Camera initialization was cancelled or detached", null);
+            return;
+          }
           try {
             ProcessCameraProvider provider = future.get();
             this.cameraProvider = provider;
 
-            cleanupCameraSessionOnly();
+            cleanupCameraSessionOnly(false);
 
             CameraInfo matchedInfo = null;
             for (CameraInfo info : provider.getAvailableCameraInfos()) {
@@ -269,6 +282,9 @@ public class CameraXEngine {
                 "16:9".equals(aspectRatioStr)
                     ? AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
                     : AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY;
+
+            this.currentCameraSelector = cameraSelector;
+            this.currentAspectRatioStrategy = aspectRatioStrategy;
 
             // Preview (1440x1080 4:3 或 1920x1080 16:9)
             Size targetPreviewSize =
@@ -375,7 +391,53 @@ public class CameraXEngine {
       return;
     }
 
-    // 开启轨道 A 连拍抽帧时采用 1440x1080 保证 1200px 归档清晰度；纯分析模式使用 640x480 最低功耗
+    buildImageAnalysisUseCase(aspectRatioStrategy);
+  }
+
+  private void rebuildAnalyzers(@NonNull List<String> analyzerNames) {
+    for (NativeFrameAnalyzer analyzer : activeAnalyzers) {
+      analyzer.close();
+    }
+    activeAnalyzers.clear();
+
+    Set<String> requested = new HashSet<>();
+    for (String name : analyzerNames) {
+      if (name != null) requested.add(name);
+    }
+
+    if (requested.contains("faceDetection") && MlKitFaceAnalyzer.isAvailable()) {
+      activeAnalyzers.add(new MlKitFaceAnalyzer());
+    }
+    if (requested.contains("barcodeScanning") && MlKitBarcodeAnalyzer.isAvailable()) {
+      activeAnalyzers.add(new MlKitBarcodeAnalyzer());
+    }
+  }
+
+  /** 动态更新已启用的分析器集合（若此前未绑定 ImageAnalysis 则按需热绑定） */
+  public void setAnalyzers(@NonNull List<String> analyzerNames) {
+    rebuildAnalyzers(analyzerNames);
+    if (imageAnalysis == null
+        && !activeAnalyzers.isEmpty()
+        && cameraProvider != null
+        && activity instanceof LifecycleOwner
+        && currentCameraSelector != null) {
+      AspectRatioStrategy strategy =
+          currentAspectRatioStrategy != null
+              ? currentAspectRatioStrategy
+              : AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY;
+      buildImageAnalysisUseCase(strategy);
+      try {
+        if (imageAnalysis != null) {
+          camera =
+              cameraProvider.bindToLifecycle(
+                  (LifecycleOwner) activity, currentCameraSelector, imageAnalysis);
+        }
+      } catch (Exception ignored) {
+      }
+    }
+  }
+
+  private void buildImageAnalysisUseCase(@NonNull AspectRatioStrategy aspectRatioStrategy) {
     Size analysisSize =
         enableBurstCapture
             ? ("16:9".equals(currentAspectRatioStr) ? new Size(1920, 1080) : new Size(1440, 1080))
@@ -400,46 +462,28 @@ public class CameraXEngine {
     imageAnalysis.setAnalyzer(analysisExecutor, this::dispatchAnalysisFrame);
   }
 
-  private void rebuildAnalyzers(@NonNull List<String> analyzerNames) {
-    for (NativeFrameAnalyzer analyzer : activeAnalyzers) {
-      analyzer.close();
-    }
-    activeAnalyzers.clear();
-
-    Set<String> requested = new HashSet<>();
-    for (String name : analyzerNames) {
-      if (name != null) requested.add(name);
-    }
-
-    if (requested.contains("faceDetection") && MlKitFaceAnalyzer.isAvailable()) {
-      activeAnalyzers.add(new MlKitFaceAnalyzer());
-    }
-    if (requested.contains("barcodeScanning") && MlKitBarcodeAnalyzer.isAvailable()) {
-      activeAnalyzers.add(new MlKitBarcodeAnalyzer());
-    }
-  }
-
-  /** 动态更新已启用的分析器集合 */
-  public void setAnalyzers(@NonNull List<String> analyzerNames) {
-    rebuildAnalyzers(analyzerNames);
-  }
-
   private void dispatchAnalysisFrame(@NonNull ImageProxy imageProxy) {
     // 1. 优先响应轨道 A 瞬时抽帧请求（直接转交 IO 线程，零阻塞）
     BurstRequest burst = pendingBurstRequest.getAndSet(null);
     if (burst != null) {
-      ioExecutor.execute(
-          () -> {
-            try {
-              Map<String, Object> processed =
-                  NativeMediaProcessor.processImageProxy(
-                      applicationContext, imageProxy, currentAspectRatioStr, burst.options);
-              mainHandler.post(() -> burst.result.success(processed));
-            } catch (Exception e) {
-              mainHandler.post(
-                  () -> burst.result.error("BurstCaptureError", e.getMessage(), null));
-            }
-          });
+      try {
+        ioExecutor.execute(
+            () -> {
+              try {
+                Map<String, Object> processed =
+                    NativeMediaProcessor.processImageProxy(
+                        applicationContext, imageProxy, currentAspectRatioStr, burst.options);
+                mainHandler.post(() -> burst.result.success(processed));
+              } catch (Exception e) {
+                mainHandler.post(
+                    () -> burst.result.error("BurstCaptureError", e.getMessage(), null));
+              }
+            });
+      } catch (RuntimeException e) {
+        imageProxy.close();
+        mainHandler.post(
+            () -> burst.result.error("BurstCaptureError", "IO executor rejected task", null));
+      }
       return;
     }
 
@@ -489,7 +533,11 @@ public class CameraXEngine {
         };
 
     for (NativeFrameAnalyzer analyzer : ready) {
-      analyzer.analyze(imageProxy, wrappedCallback, onComplete);
+      try {
+        analyzer.analyze(imageProxy, wrappedCallback, onComplete);
+      } catch (Throwable ignored) {
+        onComplete.run();
+      }
     }
   }
 
@@ -575,6 +623,10 @@ public class CameraXEngine {
   /** 轨道 A：预览流瞬时抽帧抓拍 (~15-30ms 零等待) */
   public void captureBurstFrame(
       @Nullable Map<String, Object> options, @NonNull MethodChannel.Result result) {
+    if (isPreviewPaused.get()) {
+      result.error("PreviewPaused", "Cannot capture burst frame while preview is paused", null);
+      return;
+    }
     if (imageAnalysis == null) {
       // 若未绑定 ImageAnalysis，回退到 ImageCapture 内存抓拍
       captureHighResZsl(options, result);
@@ -666,6 +718,8 @@ public class CameraXEngine {
 
           @Override
           public void onError(@NonNull ImageCaptureException exception) {
+            //noinspection ResultOfMethodCallIgnored
+            outputFile.delete();
             mainHandler.post(
                 () -> result.error("CaptureError", exception.getMessage(), null));
           }
@@ -696,9 +750,11 @@ public class CameraXEngine {
         }
         if (!toBind.isEmpty()) {
           CameraSelector selector =
-              isFrontFacing
-                  ? CameraSelector.DEFAULT_FRONT_CAMERA
-                  : CameraSelector.DEFAULT_BACK_CAMERA;
+              currentCameraSelector != null
+                  ? currentCameraSelector
+                  : (isFrontFacing
+                      ? CameraSelector.DEFAULT_FRONT_CAMERA
+                      : CameraSelector.DEFAULT_BACK_CAMERA);
           camera =
               cameraProvider.bindToLifecycle(
                   (LifecycleOwner) activity, selector, toBind.toArray(new UseCase[0]));
@@ -857,12 +913,21 @@ public class CameraXEngine {
   @SuppressWarnings("deprecation")
   @Nullable
   private Display getDefaultDisplay() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && activity != null) {
+      Display display = activity.getDisplay();
+      if (display != null) {
+        return display;
+      }
+    }
     Context ctx = activity != null ? activity : applicationContext;
     WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
     return wm != null ? wm.getDefaultDisplay() : null;
   }
 
-  private void cleanupCameraSessionOnly() {
+  private void cleanupCameraSessionOnly(boolean bumpGeneration) {
+    if (bumpGeneration) {
+      sessionGeneration.incrementAndGet();
+    }
     BurstRequest pending = pendingBurstRequest.getAndSet(null);
     if (pending != null) {
       mainHandler.post(
@@ -892,10 +957,14 @@ public class CameraXEngine {
     camera = null;
     preview = null;
     imageCapture = null;
+    if (bumpGeneration) {
+      currentCameraSelector = null;
+      currentAspectRatioStrategy = null;
+    }
   }
 
   public void dispose() {
-    cleanupCameraSessionOnly();
+    cleanupCameraSessionOnly(true);
   }
 
   public void shutdownExecutors() {

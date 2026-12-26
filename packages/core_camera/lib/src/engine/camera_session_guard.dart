@@ -24,7 +24,7 @@ class CameraSessionGuard {
   /// 将硬件会话操作排入全局串行互斥队列
   Future<T> runExclusive<T>(Future<T> Function() action) {
     final completer = Completer<T>();
-    _serialQueue = _serialQueue.then((_) async {
+    _serialQueue = _serialQueue.catchError((_) {}).then((_) async {
       try {
         final result = await action();
         if (!completer.isCompleted) {
@@ -61,12 +61,15 @@ class CameraSessionGuard {
     });
   }
 
-  /// 串行释放指定会话
+  /// 串行释放指定会话（仅释放仍持有活跃所有权的会话，防止被抢占的旧页面误杀新会话）
   Future<void> releaseSession({
     required Object token,
     required Future<void> Function() onDispose,
   }) {
     return runExclusive(() async {
+      if (!identical(_activeToken, token)) {
+        return;
+      }
       try {
         await onDispose();
       } finally {

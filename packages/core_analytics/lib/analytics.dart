@@ -171,4 +171,8 @@ class Analytics {
 
   /// 立即强制清空并上报当前队列中的全部积压事件
   static Future<void> flush() => AnalyticsImpl.instance.flush();
+
+  /// 释放定时上报队列与生命周期监听资源（退出/撤回隐私授权/测试清理时使用）
+  static Future<void> dispose({bool flushBeforeDispose = false}) =>
+      AnalyticsImpl.instance.dispose(flushBeforeDispose: flushBeforeDispose);
 }

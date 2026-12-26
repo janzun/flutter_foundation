@@ -1,5 +1,5 @@
-import 'dart:typed_data';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import '../mvvm/result.dart';
 import 'dio_client.dart';
 
@@ -25,26 +25,27 @@ class R2Uploader {
       final uploadDio = Dio(
         BaseOptions(
           connectTimeout: timeout,
-          sendTimeout: timeout,
+          sendTimeout: kIsWeb ? null : timeout,
           receiveTimeout: timeout,
         ),
       );
 
-      final stream = Stream.fromIterable([bytes]);
-
-      final options = Options(
-        headers: <String, dynamic>{
+      try {
+        final Object body = kIsWeb ? bytes : Stream.fromIterable([bytes]);
+        final headers = <String, dynamic>{
           'Content-Type': contentType,
-          'Content-Length': bytes.length,
-        },
-      );
+          if (!kIsWeb) 'Content-Length': bytes.length,
+        };
 
-      await uploadDio.put<void>(
-        presignedPutUrl,
-        data: stream,
-        options: options,
-        onSendProgress: onSendProgress,
-      );
+        await uploadDio.put<void>(
+          presignedPutUrl,
+          data: body,
+          options: Options(headers: headers),
+          onSendProgress: onSendProgress,
+        );
+      } finally {
+        uploadDio.close();
+      }
     });
   }
 }

@@ -1,6 +1,6 @@
 name: core_pay_web
 description: "Web payment implementation of core_pay_base supporting simultaneous Creem and Paddle overlay checkouts via dart:js_interop."
-version: 1.0.0
+version: 1.0.1
 publish_to: 'none'
 resolution: workspace
 

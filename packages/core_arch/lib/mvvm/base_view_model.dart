@@ -78,6 +78,11 @@ abstract class BaseViewModel<S extends BaseUiState, E extends BaseUiEvent>
   /// 用于在 ViewModel 销毁时利用生命周期钩子自动清理，无需 UI 层干预。
   final List<StreamSubscription<E>> _eventSubscriptions = [];
 
+  bool _isDisposed = false;
+
+  /// 当前 ViewModel 是否已销毁
+  bool get isDisposed => _isDisposed;
+
   /// 构造函数，要求子类必须传入初始状态。
   BaseViewModel(S initialState) : _uiState = initialState {
     onInit();
@@ -106,7 +111,7 @@ abstract class BaseViewModel<S extends BaseUiState, E extends BaseUiEvent>
   /// 通过此方法注册的监听，其订阅生命周期完全交由 [BaseViewModel] 内部托管。
   /// 当 Provider 随 Widget 树卸载时，会自动执行 cancel()，彻底规避内存泄漏。
   void listenEvent(void Function(E event) onEvent) {
-    if (_uiEventController.isClosed) return;
+    if (_isDisposed || _uiEventController.isClosed) return;
     _eventSubscriptions.add(_uiEventController.stream.listen(onEvent));
   }
 
@@ -128,8 +133,10 @@ abstract class BaseViewModel<S extends BaseUiState, E extends BaseUiEvent>
   /// ```
   @protected
   void updateUiState(S Function(S state) transform) {
+    if (_isDisposed) return;
+
     final newState = transform(_uiState);
-    
+
     // 执行深度比对 (需子类重写 ==)，若状态未变化则跳过通知，优化刷新频率
     if (_uiState == newState) return;
 
@@ -150,7 +157,7 @@ abstract class BaseViewModel<S extends BaseUiState, E extends BaseUiEvent>
   /// ```
   @protected
   void sendUiEvent(E event) {
-    if (!_uiEventController.isClosed) {
+    if (!_isDisposed && !_uiEventController.isClosed) {
       _uiEventController.add(event);
     }
   }
@@ -162,6 +169,7 @@ abstract class BaseViewModel<S extends BaseUiState, E extends BaseUiEvent>
   @override
   @mustCallSuper
   void dispose() {
+    _isDisposed = true;
     // 1. 自动清理所有托管的事件订阅，无需 UI 层在 dispose 中调用 cancel
     for (var sub in _eventSubscriptions) {
       sub.cancel();

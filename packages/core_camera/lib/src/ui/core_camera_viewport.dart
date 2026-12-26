@@ -97,6 +97,7 @@ class _CoreCameraViewportState extends State<CoreCameraViewport> {
   bool _isFlashing = false;
   bool _wasTakingPicture = false;
   Timer? _hideControlsTimer;
+  Timer? _shutterFlashTimer;
 
   @override
   void initState() {
@@ -116,6 +117,7 @@ class _CoreCameraViewportState extends State<CoreCameraViewport> {
   @override
   void dispose() {
     _hideControlsTimer?.cancel();
+    _shutterFlashTimer?.cancel();
     widget.controller.removeListener(_onControllerChanged);
     super.dispose();
   }
@@ -130,8 +132,9 @@ class _CoreCameraViewportState extends State<CoreCameraViewport> {
 
   void _triggerShutterFlash() {
     if (!mounted) return;
+    _shutterFlashTimer?.cancel();
     setState(() => _isFlashing = true);
-    Future.delayed(const Duration(milliseconds: 85), () {
+    _shutterFlashTimer = Timer(const Duration(milliseconds: 85), () {
       if (mounted) {
         setState(() => _isFlashing = false);
       }
@@ -169,7 +172,7 @@ class _CoreCameraViewportState extends State<CoreCameraViewport> {
   void _handleScaleUpdate(ScaleUpdateDetails details) {
     if (!widget.enablePinchToZoom || details.pointerCount < 2) return;
     final caps = widget.controller.value.capabilities;
-    if (caps.maxZoom <= caps.minZoom) return;
+    if (caps.minZoom <= 0 || caps.maxZoom <= caps.minZoom) return;
 
     // 对数曲线映射：消除前段太慢、后段太窜的生硬感
     final double logMin = math.log(caps.minZoom);
@@ -308,13 +311,18 @@ class _DefaultExposureSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const double sliderHeight = 130.0;
+    if (viewportSize.width < 48.0 || viewportSize.height < 64.0) {
+      return const SizedBox.shrink();
+    }
+    final double sliderHeight = math.min(130.0, viewportSize.height - 32.0);
+    final double maxLeft = math.max(8.0, viewportSize.width - 40.0);
+    final double maxTop = math.max(16.0, viewportSize.height - sliderHeight - 16.0);
     final bool placeLeft = state.anchorPosition.dx > viewportSize.width - 72;
     final double left = placeLeft
-        ? (state.anchorPosition.dx - 64).clamp(8.0, viewportSize.width - 40)
-        : (state.anchorPosition.dx + 44).clamp(8.0, viewportSize.width - 40);
+        ? (state.anchorPosition.dx - 64).clamp(8.0, maxLeft)
+        : (state.anchorPosition.dx + 44).clamp(8.0, maxLeft);
     final double top =
-        (state.anchorPosition.dy - sliderHeight / 2).clamp(16.0, viewportSize.height - sliderHeight - 16);
+        (state.anchorPosition.dy - sliderHeight / 2).clamp(16.0, maxTop);
 
     return Positioned(
       left: left,

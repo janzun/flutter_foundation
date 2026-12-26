@@ -321,4 +321,78 @@ void main() {
     expect(res.status, WebCheckoutOutcomeStatus.failed);
     expect(res.errorMessage, contains('Flutter Web'));
   });
+
+  test('enrichStoreProducts safely handles malformed store_params and numeric strings',
+      () async {
+    final service = WebPayService(
+      appId: 'app-uuid',
+      supabaseClient: fakeClient,
+      adapters: {
+        WebPayProvider.creem: CreemWebAdapter(bridge: fakeBridge),
+        WebPayProvider.paddle: PaddleWebAdapter(bridge: fakeBridge),
+      },
+    );
+    addTearDown(service.dispose);
+
+    final enriched = await service.enrichStoreProducts([
+      makeProduct(
+        storeParams: const {
+          'provider': 'paddle',
+          'localized_price': 123,
+          'price': '19.99',
+          'currency': ['USD'],
+        },
+      ),
+    ]);
+
+    expect(enriched.single.price, 19.99);
+    expect(enriched.single.localizedPrice, '');
+    expect(enriched.single.currency, '');
+  });
+
+  test('PaddleWebAdapter does not mark initialized when clientToken is missing',
+      () async {
+    final adapter = PaddleWebAdapter(bridge: fakeBridge);
+    await adapter.initialize(const WebPayConfig(
+      paddle: PaddleWebConfig(clientToken: ''),
+    ));
+    expect(adapter.isInitialized, isFalse);
+  });
+
+  test('dispose during entitlement polling aborts cleanly without throwing',
+      () async {
+    fakeBridge.creemOutcome =
+        WebCheckoutOutcome.completed(transactionId: 'tx_abort');
+    var pollCount = 0;
+
+    final service = WebPayService(
+      appId: 'app-uuid',
+      supabaseClient: fakeClient,
+      adapters: {
+        WebPayProvider.creem: CreemWebAdapter(bridge: fakeBridge),
+        WebPayProvider.paddle: PaddleWebAdapter(bridge: fakeBridge),
+      },
+      config: WebPayConfig(
+        creem: const CreemWebConfig(testMode: true),
+        entitlementPollInterval: const Duration(milliseconds: 50),
+        entitlementPollTimeout: const Duration(seconds: 5),
+        sessionCreator: (_) async => const WebCheckoutSession(
+          provider: WebPayProvider.creem,
+          checkoutUrl: 'https://checkout.creem.io/abort',
+        ),
+        entitlementChecker: (_, _) async {
+          pollCount++;
+          return false;
+        },
+      ),
+    );
+
+    final purchaseFuture = service.purchase(makeProduct());
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    service.dispose();
+
+    final res = await purchaseFuture;
+    expect(res.status, PayStatus.pending);
+    expect(pollCount, lessThan(10));
+  });
 }

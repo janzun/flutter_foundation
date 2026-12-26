@@ -39,20 +39,60 @@ class AppleAuthService extends BaseAuthService {
         );
       }
 
-      final previousAnonUid = captureAnonymousUidIfAny();
+      return await runDirectAuth(() async {
+        final previousAnonUid = captureAnonymousUidIfAny();
+        if (previousAnonUid != null) {
+          await persistPendingAnonymousUid(previousAnonUid);
+        }
 
-      await client.auth.signInWithIdToken(
-        provider: OAuthProvider.apple,
-        idToken: credential.identityToken!,
-        nonce: rawNonce,
-      );
+        await client.auth.signInWithIdToken(
+          provider: OAuthProvider.apple,
+          idToken: credential.identityToken!,
+          nonce: rawNonce,
+        );
 
-      return await syncAndEmit(previousAnonymousUid: previousAnonUid);
+        // Apple 仅在首次授权时下发 givenName / familyName，必须及时回写 Supabase user metadata 防永久丢失
+        final nameParts = [
+          credential.givenName?.trim(),
+          credential.familyName?.trim(),
+        ].whereType<String>().where((s) => s.isNotEmpty).toList();
+        if (nameParts.isNotEmpty) {
+          try {
+            await client.auth.updateUser(
+              UserAttributes(
+                data: {
+                  'full_name': nameParts.join(' '),
+                  if (credential.givenName != null &&
+                      credential.givenName!.trim().isNotEmpty)
+                    'given_name': credential.givenName!.trim(),
+                  if (credential.familyName != null &&
+                      credential.familyName!.trim().isNotEmpty)
+                    'family_name': credential.familyName!.trim(),
+                },
+              ),
+            );
+          } catch (e) {
+            debugPrint(
+              'AppleAuthService: failed to sync Apple full name metadata: $e',
+            );
+          }
+        }
+
+        return await syncAndEmit(previousAnonymousUid: previousAnonUid);
+      });
     } on SignInWithAppleAuthorizationException catch (e, stack) {
-      debugPrint('AppleAuthService.signInWithApple canceled or failed: $e\n$stack');
+      if (e.code == AuthorizationErrorCode.canceled) {
+        return AuthResult.failure(
+          AuthErrorCode.oauthCanceled,
+          '用户取消了 Apple 登录',
+        );
+      }
+      debugPrint(
+        'AppleAuthService.signInWithApple failed (${e.code}): ${e.message}\n$stack',
+      );
       return AuthResult.failure(
         AuthErrorCode.oauthFailed,
-        '用户取消了 Apple 登录或授权异常',
+        'Apple 授权异常 (${e.code.name}): ${e.message}',
       );
     } catch (e, stack) {
       debugPrint('AppleAuthService.signInWithApple failed: $e\n$stack');

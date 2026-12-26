@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`pay_revenuecat@1.3.0`
+- **最新 Tag**：`pay_revenuecat@1.3.1`
 - **支持平台**：`iOS / Android / macOS`（⚠️ 不支持 Web / Windows，待底座补充）
 
 ## 📦 接入方式 (Installation)
@@ -17,7 +17,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_pay_revenuecat
-      ref: pay_revenuecat@1.3.0
+      ref: pay_revenuecat@1.3.1
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -69,9 +69,9 @@ class RevenueCatPayService extends BasePayService {
   @override
   Future<bool> syncActiveEntitlement();
 
-  /// 从 common/common_test.products 拉取商品，并向应用商店查询 localizedPrice 进行补齐
+  /// 向应用商店查询 localizedPrice 进行补齐（支持 iOS / Android / macOS 及 Google Play base_plan_id）
   @override
-  Future<List<ProductInfo>> fetchProducts({String? group});
+  Future<List<ProductInfo>> enrichStoreProducts(List<ProductInfo> products);
 
   /// 唤起原生购买弹窗 (自动确保延迟匿名与 uid 对齐，防丢单)
   @override
@@ -110,8 +110,8 @@ if (restoreResult.isSuccess) {
 
 ## 🔄 环境隔离与跨账号权益迁移机制
 
-1. **布尔 `$debug` 标记驱动环境路由**：
-   - 客户端初始化时通过 `Purchases.setAttributes` 自动向 RevenueCat 注入 `$app_id` 与 `$debug`（`"true"` / `"false"`），不暴露底层数据库 Schema 命名。
-   - 服务端 `revenuecat-webhook` 入口（`revenuecat_index.ts`）直接读取 `$debug` 布尔标记，将测试流量与正式流量严格分流至 `revenuecat_test.ts`（`common_test`）与 `revenuecat_prod.ts`（`common`），彻底解决 Apple 提审使用 Sandbox 环境测试正式包时的路由冲突。
+1. **布尔 `debug` 标记驱动环境路由**：
+   - 客户端初始化时通过 `Purchases.setAttributes` 自动向 RevenueCat 注入 `app_id` 与 `debug`（`"true"` / `"false"`），不暴露底层数据库 Schema 命名。
+   - 服务端 `revenuecat-webhook` 入口（`revenuecat_index.ts`）直接读取 `debug` 布尔标记，将测试流量与正式流量严格分流至 `revenuecat_test.ts`（`common_test`）与 `revenuecat_prod.ts`（`common`），彻底解决 Apple 提审使用 Sandbox 环境测试正式包时的路由冲突。
 2. **全量资产合并与恢复购买 (`TRANSFER`)**：
    - 当用户换机或切换账号点击“恢复购买”触发 RevenueCat `TRANSFER` 事件时，服务端 `transfer_entitlements` 会将该用户旧账号下持有的**全部有效权益（会员、积分、次数及任意自定义资产）**原子划转并累加合并至当前账号，旧账号权益自动置为失效并生成双边审计流水。

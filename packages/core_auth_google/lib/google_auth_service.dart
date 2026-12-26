@@ -15,6 +15,8 @@ class GoogleAuthService extends BaseAuthService {
   /// 用于 Web 端 Supabase OAuth 回调的 `redirectTo` 地址（留空则使用 Supabase 后台默认 Site URL）
   final String? redirectTo;
 
+  GoogleSignIn? _googleSignIn;
+
   GoogleAuthService({
     required super.client,
     required super.appId,
@@ -22,6 +24,37 @@ class GoogleAuthService extends BaseAuthService {
     this.serverClientId,
     this.redirectTo,
   });
+
+  GoogleSignIn _getOrCreateGoogleSignIn() {
+    if (_googleSignIn != null) return _googleSignIn!;
+    const envServerClientId = String.fromEnvironment(
+      'GOOGLE_SERVER_CLIENT_ID',
+      defaultValue: '',
+    );
+    final resolvedServerClientId =
+        (serverClientId != null && serverClientId!.isNotEmpty)
+            ? serverClientId
+            : (envServerClientId.isNotEmpty ? envServerClientId : null);
+
+    _googleSignIn = GoogleSignIn(
+      serverClientId: resolvedServerClientId,
+      scopes: ['email', 'profile'],
+    );
+    return _googleSignIn!;
+  }
+
+  /// 退出登录（同步清理原生 Google Sign-In 缓存账号，确保下次登录可重新选择账号）
+  @override
+  Future<void> signOut() async {
+    if (!kIsWeb) {
+      try {
+        await _getOrCreateGoogleSignIn().signOut();
+      } catch (e) {
+        debugPrint('GoogleAuthService.signOut native GoogleSignIn failed: $e');
+      }
+    }
+    await super.signOut();
+  }
 
   /// 渠道默认登录方式即为 Google 登录
   @override
@@ -75,24 +108,12 @@ class GoogleAuthService extends BaseAuthService {
   /// 移动端：通过原生 Google Sign-In 获取 idToken 后交换 Supabase 会话
   Future<AuthResult<UserData>> _signInWithGoogleNative() async {
     try {
-      const envServerClientId = String.fromEnvironment(
-        'GOOGLE_SERVER_CLIENT_ID',
-        defaultValue: '',
-      );
-      final resolvedServerClientId =
-          (serverClientId != null && serverClientId!.isNotEmpty)
-              ? serverClientId
-              : (envServerClientId.isNotEmpty ? envServerClientId : null);
-
-      final googleSignIn = GoogleSignIn(
-        serverClientId: resolvedServerClientId,
-        scopes: ['email', 'profile'],
-      );
+      final googleSignIn = _getOrCreateGoogleSignIn();
 
       final googleUser = await googleSignIn.signIn();
       if (googleUser == null) {
         return AuthResult.failure(
-          AuthErrorCode.oauthFailed,
+          AuthErrorCode.oauthCanceled,
           '用户取消了 Google 登录',
         );
       }
@@ -107,6 +128,9 @@ class GoogleAuthService extends BaseAuthService {
 
       return await runDirectAuth(() async {
         final previousAnonUid = captureAnonymousUidIfAny();
+        if (previousAnonUid != null) {
+          await persistPendingAnonymousUid(previousAnonUid);
+        }
 
         await client.auth.signInWithIdToken(
           provider: OAuthProvider.google,

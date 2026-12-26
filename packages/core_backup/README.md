@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`backup@1.0.0`
+- **最新 Tag**：`backup@1.0.1`
 - **支持平台**：`iOS / Android / macOS`（⚠️ **不支持 Web**，依赖本地沙盒 `dart:io`、后台 Isolate 与原生云容器）
 
 ## 📦 接入方式 (Installation)
@@ -15,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_backup
-      ref: backup@1.0.0
+      ref: backup@1.0.1
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -170,7 +170,7 @@ class NoopCloudProvider implements BackupCloudProvider { const NoopCloudProvider
 class StreamArchiveEngine {
   static Future<BackupManifest> packDirectory({required Directory stagingDir, required String targetZipPath, required BackupManifest baseManifest});
   static Future<String> computeFileSha256(File file);
-  static Future<BackupManifest> unpackAndVerify({required File zipFile, required Directory targetDir, required int maxSchemaVersion, String? expectedSha256});
+  static Future<BackupManifest> unpackAndVerify({required File zipFile, required Directory targetDir, required int maxSchemaVersion, String? expectedSha256, String? expectedAppId, int maxEntries = 10000, int maxTotalUncompressedBytes = 512 * 1024 * 1024});
 }
 
 class SystemBackupGuard {

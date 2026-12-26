@@ -6,7 +6,7 @@ Google 渠道专用认证实现包（混合方案），全自动与 `core_auth_b
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`auth_google@1.3.0`
+- **最新 Tag**：`auth_google@1.3.1`
 - **支持平台**：`Android / iOS / Web`（真实 `pubspec` 依赖名：`core_auth`）
 
 ## 📦 接入方式 (Installation)
@@ -19,7 +19,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_auth_google
-      ref: auth_google@1.3.0
+      ref: auth_google@1.3.1
 ```
 
 ## ⚙️ 必要配置 (Configuration)

@@ -33,7 +33,9 @@ class Backup {
     required BackupConfig config,
     required BackupDataSource dataSource,
   }) async {
-    await _coordinator?.dispose();
+    final previous = _coordinator;
+    _coordinator = null;
+    await previous?.dispose();
 
     final provider = config.cloudProvider ?? _resolveDefaultProvider(config);
     final coordinator = BackupCoordinator(
@@ -41,8 +43,13 @@ class Backup {
       dataSource: dataSource,
       provider: provider,
     );
-    _coordinator = coordinator;
-    await coordinator.initialize();
+    try {
+      await coordinator.initialize();
+      _coordinator = coordinator;
+    } catch (_) {
+      await coordinator.dispose();
+      rethrow;
+    }
   }
 
   /// Disposes the active coordinator (primarily for testing or teardown).

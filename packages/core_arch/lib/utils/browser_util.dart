@@ -12,7 +12,11 @@ class BrowserUtil {
   /// - Web 与桌面端（macOS / Windows / Linux）使用外部/新标签页打开。
   static Future<bool> open(String url, {bool inApp = true}) async {
     final uri = Uri.tryParse(url.trim());
-    if (uri == null || (!uri.hasScheme)) return false;
+    if (uri == null ||
+        !(uri.isScheme('http') || uri.isScheme('https')) ||
+        uri.host.isEmpty) {
+      return false;
+    }
 
     final isMobile = !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.iOS ||

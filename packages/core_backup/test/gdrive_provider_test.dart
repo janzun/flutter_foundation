@@ -121,5 +121,42 @@ void main() {
       expect(client.sawCreate, isFalse);
       expect(client.updateIncludedParents, isFalse);
     });
+
+    test('maps persistent HTTP 401 to BackupErrorCode.authExpired', () async {
+      final unauthClient = _StatusCodeHttpClient(401);
+      final provider = GoogleDriveBackupProvider(
+        driveApiFactory: () async => drive.DriveApi(unauthClient),
+      );
+
+      await expectLater(
+        provider.fetchRemoteManifest(),
+        throwsA(
+          isA<BackupException>().having(
+            (e) => e.code,
+            'code',
+            BackupErrorCode.authExpired,
+          ),
+        ),
+      );
+    });
   });
+}
+
+class _StatusCodeHttpClient extends http.BaseClient {
+  final int statusCode;
+  _StatusCodeHttpClient(this.statusCode);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    await request.finalize().drain<void>();
+    return http.StreamedResponse(
+      Stream<List<int>>.value(
+        utf8.encode(jsonEncode({
+          'error': {'code': statusCode, 'message': 'Unauthorized'},
+        })),
+      ),
+      statusCode,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+  }
 }

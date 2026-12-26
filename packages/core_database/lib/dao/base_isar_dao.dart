@@ -18,8 +18,9 @@ abstract class BaseIsarDao<T> {
   /// 保存单个实体（插入或全量更新）。
   /// 返回写入后的自增或分配的主键 ID。
   Future<Id> put(T entity) async {
-    return await isar.writeTxn(() async {
-      return await collection.put(entity);
+    final db = isar;
+    return await db.writeTxn(() async {
+      return await db.collection<T>().put(entity);
     });
   }
 
@@ -31,8 +32,9 @@ abstract class BaseIsarDao<T> {
   /// 批量保存实体（插入或全量更新）。
   /// 返回写入后实体的主键 ID 列表。
   Future<List<Id>> putAll(List<T> entities) async {
-    return await isar.writeTxn(() async {
-      return await collection.putAll(entities);
+    final db = isar;
+    return await db.writeTxn(() async {
+      return await db.collection<T>().putAll(entities);
     });
   }
 
@@ -58,9 +60,12 @@ abstract class BaseIsarDao<T> {
 
   /// 分页查询集合实体。
   ///
-  /// - [offset]: 偏移量，从 0 开始。
-  /// - [limit]: 每页记录数限制。
+  /// - [offset]: 偏移量，必须 >= 0。
+  /// - [limit]: 每页记录数限制，必须 >= 0（为 0 时直接返回空列表，防负数触发全表加载）。
   Future<List<T>> getPaged({required int offset, required int limit}) async {
+    RangeError.checkNotNegative(offset, 'offset');
+    RangeError.checkNotNegative(limit, 'limit');
+    if (limit == 0) return const [];
     return await collection.where().offset(offset).limit(limit).findAll();
   }
 
@@ -72,8 +77,9 @@ abstract class BaseIsarDao<T> {
   /// 根据主键 ID 删除单个实体。
   /// 若删除成功返回 true，实体不存在返回 false。
   Future<bool> delete(Id id) async {
-    return await isar.writeTxn(() async {
-      return await collection.delete(id);
+    final db = isar;
+    return await db.writeTxn(() async {
+      return await db.collection<T>().delete(id);
     });
   }
 
@@ -85,8 +91,9 @@ abstract class BaseIsarDao<T> {
   /// 根据一组主键 ID 批量删除实体。
   /// 返回实际成功删除的记录数。
   Future<int> deleteAll(List<Id> ids) async {
-    return await isar.writeTxn(() async {
-      return await collection.deleteAll(ids);
+    final db = isar;
+    return await db.writeTxn(() async {
+      return await db.collection<T>().deleteAll(ids);
     });
   }
 
@@ -97,8 +104,9 @@ abstract class BaseIsarDao<T> {
 
   /// 清空当前实体集合的所有数据。
   Future<void> clear() async {
-    await isar.writeTxn(() async {
-      await collection.clear();
+    final db = isar;
+    await db.writeTxn(() async {
+      await db.collection<T>().clear();
     });
   }
 

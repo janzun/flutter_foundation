@@ -8,7 +8,7 @@ class FileDownloader {
     void Function(int received, int total)? onReceiveProgress,
     Object? cancelToken,
     bool deleteOnError = true,
-    Duration timeout = const Duration(minutes: 5),
+    Duration timeout = const Duration(seconds: 120),
   }) {
     throw UnsupportedError('FileDownloader is only supported on Native platforms.');
   }

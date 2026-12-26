@@ -5,7 +5,7 @@ public class CoreBackupPlugin: NSObject, FlutterPlugin {
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
       name: "com.janzun.core_backup/system_guard",
-      binaryMessenger: registrar.messenger()
+      binaryMessenger: registrar.messenger
     )
     let instance = CoreBackupPlugin()
     registrar.addMethodCallDelegate(instance, channel: channel)
@@ -16,8 +16,13 @@ public class CoreBackupPlugin: NSObject, FlutterPlugin {
     case "setExcludedFromBackup":
       guard let args = call.arguments as? [String: Any],
             let path = args["path"] as? String,
+            !path.isEmpty,
             let excluded = args["excluded"] as? Bool else {
-        result(FlutterError(code: "INVALID_ARGS", message: "Expected path and excluded", details: nil))
+        result(FlutterError(code: "INVALID_ARGS", message: "Expected non-empty path and excluded", details: nil))
+        return
+      }
+      guard FileManager.default.fileExists(atPath: path) else {
+        result(nil)
         return
       }
       var url = URL(fileURLWithPath: path)

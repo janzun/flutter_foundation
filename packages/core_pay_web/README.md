@@ -4,7 +4,7 @@ Web 端支付实现底座，基于 `core_pay_base` 抽象契约与 `dart:js_inte
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`pay_web@1.0.0`
+- **最新 Tag**：`pay_web@1.0.1`
 - **支持平台**：`Web`（`iOS / Android / macOS / Windows` 与纯 Dart 单测可安全编译并通过条件导出 stub 兜底，但仅在浏览器中调起支付弹窗）
 
 ## 📦 接入方式 (Installation)
@@ -17,7 +17,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_pay_web
-      ref: pay_web@1.0.0
+      ref: pay_web@1.0.1
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -151,9 +151,18 @@ dependencies:
         }
       }
 
-      // 监听 Creem 支付回跳/嵌页 postMessage（按需在生产环境收紧 event.origin 校验）
+      // 严格校验 postMessage 来源：必须来自当前收银台 iframe 且 origin 命中白名单
+      const allowedOrigins = new Set();
+      try { allowedOrigins.add(new URL(checkoutUrl, window.location.href).origin); } catch (_) {}
+      const resolvedSuccessUrl = (options && options.successUrl) || creemConfig.successUrl;
+      if (resolvedSuccessUrl) {
+        try { allowedOrigins.add(new URL(resolvedSuccessUrl, window.location.href).origin); } catch (_) {}
+      }
+
       function onMessage(event) {
-        const data = event && event.data;
+        if (!event || event.source !== iframe.contentWindow) return;
+        if (allowedOrigins.size > 0 && !allowedOrigins.has(event.origin)) return;
+        const data = event.data;
         if (!data || typeof data !== 'object') return;
         const type = String(data.type || data.event || '').toLowerCase();
         if (type === 'creem.checkout.completed' || type === 'checkout.completed' || type === 'payment.success') {
@@ -171,6 +180,10 @@ dependencies:
           });
         }
       }
+
+      iframe.addEventListener('error', () => {
+        settleState(state, { status: 'failed', errorMessage: 'Failed to load Creem checkout page.' });
+      });
 
       closeBtn.addEventListener('click', () => {
         settleState(state, { status: 'cancelled', message: 'User closed Creem checkout.' });
@@ -219,10 +232,10 @@ dependencies:
     if (!window.Paddle) {
       throw new Error('Paddle.js is not loaded. Include https://cdn.paddle.com/paddle/v2/paddle.js.');
     }
-    if (paddleConfig.sandbox && window.Paddle.Environment) {
-      window.Paddle.Environment.set('sandbox');
-    }
     if (!paddleInitialized) {
+      if (paddleConfig.sandbox && window.Paddle.Environment) {
+        window.Paddle.Environment.set('sandbox');
+      }
       window.Paddle.Initialize({
         token: paddleConfig.clientToken,
         eventCallback: handlePaddleEvent,

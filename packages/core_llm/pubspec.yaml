@@ -1,6 +1,6 @@
 name: core_llm
 description: "A universal LLM provider adapter and AI prompt toolkits for Flutter/Dart."
-version: 1.0.0
+version: 1.0.1
 publish_to: 'none'
 resolution: workspace
 

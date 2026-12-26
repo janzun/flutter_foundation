@@ -46,15 +46,9 @@ class MeetingSummaryResult {
       };
 
   factory MeetingSummaryResult.fromJson(Map<String, dynamic> json, {String raw = ''}) {
-    final overview = json['overview'] as String? ?? '';
-    final keyPoints = (json['keyPoints'] as List<dynamic>?)
-            ?.map((e) => e.toString())
-            .toList() ??
-        [];
-    final actionItems = (json['actionItems'] as List<dynamic>?)
-            ?.map((e) => e.toString())
-            .toList() ??
-        [];
+    final overview = json['overview']?.toString().trim() ?? '';
+    final keyPoints = _toStringList(json['keyPoints']);
+    final actionItems = _toStringList(json['actionItems']);
 
     return MeetingSummaryResult(
       overview: overview,
@@ -62,6 +56,19 @@ class MeetingSummaryResult {
       actionItems: actionItems,
       rawOutput: raw,
     );
+  }
+
+  static List<String> _toStringList(dynamic value) {
+    if (value is List) {
+      return value
+          .map((e) => e?.toString().trim() ?? '')
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    if (value is String && value.trim().isNotEmpty) {
+      return [value.trim()];
+    }
+    return const [];
   }
 }
 
@@ -72,12 +79,16 @@ class SummaryHelper {
   const SummaryHelper(this.provider);
 
   /// Generates a Markdown formatted summary for the given [transcript] and [template].
-  Future<String> generateMarkdownSummary(String transcript, {String template = 'meeting'}) async {
+  Future<String> generateMarkdownSummary(
+    String transcript, {
+    String template = 'meeting',
+    int maxTokens = 2048,
+  }) async {
     if (transcript.trim().isEmpty) {
       return '### 提示\n暂无转写文本可提炼。';
     }
 
-    final lang = _detectLanguage(transcript);
+    final lang = detectLanguage(transcript);
     final templateInstruction = _getTemplateInstruction(template, lang);
 
     final String langRule;
@@ -106,35 +117,52 @@ $templateInstruction
       '【转写全文内容】：\n$transcript',
       systemPrompt: systemPrompt,
       temperature: 0.2,
-      maxTokens: 2048,
+      maxTokens: maxTokens,
     );
 
     final response = await provider.generateText(request);
     var text = response.text.trim();
-    if (text.startsWith('```markdown')) {
-      text = text.replaceFirst(RegExp(r'^```markdown\s*'), '');
-      if (text.endsWith('```')) {
-        text = text.substring(0, text.length - 3).trim();
-      }
-    } else if (text.startsWith('```')) {
-      text = text.replaceFirst(RegExp(r'^```\s*'), '');
-      if (text.endsWith('```')) {
-        text = text.substring(0, text.length - 3).trim();
-      }
+    text = text.replaceFirst(
+      RegExp(r'^```(?:markdown|md)?\s*\r?\n?', caseSensitive: false),
+      '',
+    );
+    if (text.endsWith('```')) {
+      text = text.substring(0, text.length - 3).trim();
     }
     return text.trim();
   }
 
-  /// 语言探测
-  static String _detectLanguage(String text) {
-    if (text.isEmpty) return 'en';
-    final zhCount = RegExp(r'[\u4e00-\u9fa5]').allMatches(text).length;
-    final jaCount = RegExp(r'[\u3040-\u30ff]').allMatches(text).length;
-    final koCount = RegExp(r'[\uac00-\ud7af]').allMatches(text).length;
+  /// 语言探测（按拉丁字母与中日韩字符占比综合判断，避免英文混入个别汉字或商务日文被误判）
+  @visibleForTesting
+  static String detectLanguage(String text) {
+    if (text.trim().isEmpty) return 'en';
+    final hanCount = RegExp(r'[\u4e00-\u9fff]').allMatches(text).length;
+    final kanaCount = RegExp(r'[\u3040-\u30ff]').allMatches(text).length;
+    final hangulCount = RegExp(r'[\uac00-\ud7af]').allMatches(text).length;
+    final latinCount = RegExp(r'[A-Za-z]').allMatches(text).length;
 
-    if (zhCount > 0 && zhCount >= jaCount && zhCount >= koCount) return 'zh';
-    if (jaCount > 0 && jaCount > zhCount) return 'ja';
-    if (koCount > 0 && koCount > zhCount) return 'ko';
+    final cjkTotal = hanCount + kanaCount + hangulCount;
+    final totalLetters = cjkTotal + latinCount;
+    if (totalLetters == 0 || cjkTotal == 0) return 'en';
+
+    // 若拉丁字母占绝对主导（CJK 占比不足 15%），判定为英文
+    if (latinCount > 0 && (cjkTotal / totalLetters) < 0.15) {
+      return 'en';
+    }
+
+    // 韩文音节主导
+    if (hangulCount > 0 && hangulCount >= kanaCount && hangulCount >= hanCount) {
+      return 'ko';
+    }
+
+    // 日文包含平/片假名即优先识别为日文（商务日文汉字常多于假名）
+    if (kanaCount >= 3 || (kanaCount > 0 && kanaCount >= hangulCount && (kanaCount / cjkTotal) >= 0.08)) {
+      return 'ja';
+    }
+
+    if (hanCount > 0) return 'zh';
+    if (hangulCount > 0) return 'ko';
+    if (kanaCount > 0) return 'ja';
     return 'en';
   }
 
@@ -401,7 +429,11 @@ $templateInstruction
   }
 
   /// Generates a structured summary for the given [transcript].
-  Future<MeetingSummaryResult> generateSummary(String transcript, {String template = 'meeting'}) async {
+  Future<MeetingSummaryResult> generateSummary(
+    String transcript, {
+    String template = 'meeting',
+    int maxTokens = 2048,
+  }) async {
     if (transcript.trim().isEmpty) {
       return const MeetingSummaryResult(
         overview: '无转写内容',
@@ -410,35 +442,131 @@ $templateInstruction
       );
     }
 
-    final markdown = await generateMarkdownSummary(transcript, template: template);
+    final markdown = await generateMarkdownSummary(
+      transcript,
+      template: template,
+      maxTokens: maxTokens,
+    );
     return parseSummaryResponse(markdown);
   }
 
-  /// Parses JSON response with robust cleanup.
+  /// Parses either a JSON payload or a structured Markdown summary into [MeetingSummaryResult].
   static MeetingSummaryResult parseSummaryResponse(String rawText) {
-    try {
-      var cleaned = rawText.trim();
-      // 清除 ```json 和 ``` 标记
-      if (cleaned.startsWith('```')) {
-        cleaned = cleaned.replaceFirst(RegExp(r'^```(json)?\s*'), '');
-        if (cleaned.endsWith('```')) {
-          cleaned = cleaned.substring(0, cleaned.length - 3).trim();
-        }
-      }
-
-      final dynamic decoded = jsonDecode(cleaned);
-      if (decoded is Map<String, dynamic>) {
-        return MeetingSummaryResult.fromJson(decoded, raw: rawText);
-      }
-    } catch (e, stack) {
-      debugPrint('SummaryHelper.parseSummaryResponse failed. Error: $e\n$stack\nRaw: $rawText');
+    final trimmed = rawText.trim();
+    if (trimmed.isEmpty) {
+      return const MeetingSummaryResult(
+        overview: '',
+        keyPoints: [],
+        actionItems: [],
+      );
     }
 
-    // 容错降级：如果不是标准 JSON，将全文作为 overview
+    // 1. 尝试提取并解析 JSON（支持被 ```json 代码块或前言包裹的情况）
+    final jsonCandidate = _extractJsonObject(trimmed);
+    if (jsonCandidate != null) {
+      try {
+        final dynamic decoded = jsonDecode(jsonCandidate);
+        if (decoded is Map<String, dynamic>) {
+          return MeetingSummaryResult.fromJson(decoded, raw: rawText);
+        }
+        if (decoded is Map) {
+          return MeetingSummaryResult.fromJson(
+            Map<String, dynamic>.from(decoded),
+            raw: rawText,
+          );
+        }
+      } catch (_) {}
+    }
+
+    // 2. 结构化解析 Markdown 章节（匹配 generateMarkdownSummary 输出规范）
+    final parsedMd = _parseMarkdownSummary(trimmed, rawText);
+    if (parsedMd != null) {
+      return parsedMd;
+    }
+
+    // 3. 容错降级：将全文作为 overview
     return MeetingSummaryResult(
-      overview: rawText.trim(),
+      overview: trimmed,
       keyPoints: const [],
       actionItems: const [],
+      rawOutput: rawText,
+    );
+  }
+
+  static String? _extractJsonObject(String text) {
+    final fenced = RegExp(
+      r'```(?:json)?\s*\r?\n?([\s\S]*?)```',
+      caseSensitive: false,
+    ).firstMatch(text);
+    final candidate = fenced != null ? fenced.group(1)!.trim() : text;
+    final start = candidate.indexOf('{');
+    final end = candidate.lastIndexOf('}');
+    if (start != -1 && end > start) {
+      return candidate.substring(start, end + 1);
+    }
+    return null;
+  }
+
+  static MeetingSummaryResult? _parseMarkdownSummary(
+    String markdown,
+    String rawText,
+  ) {
+    final lines = markdown.split(RegExp(r'\r?\n'));
+    final overviewLines = <String>[];
+    final keyPoints = <String>[];
+    final actionItems = <String>[];
+
+    var sectionIndex = 0; // 1: overview, 2: keyPoints, 3: actionItems
+    var sawHeading = false;
+
+    for (final rawLine in lines) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+
+      if (line.startsWith('# ') && !line.startsWith('##')) {
+        sawHeading = true;
+        continue;
+      }
+      if (line.startsWith('##')) {
+        sawHeading = true;
+        sectionIndex++;
+        continue;
+      }
+
+      final checkboxMatch = RegExp(r'^[-*]\s*\[[ xX]\]\s*(.+)$').firstMatch(line);
+      if (checkboxMatch != null) {
+        actionItems.add(checkboxMatch.group(1)!.trim());
+        continue;
+      }
+
+      final bulletMatch = RegExp(r'^[-*]\s+(.+)$').firstMatch(line);
+      if (bulletMatch != null) {
+        final item = bulletMatch.group(1)!.trim();
+        if (sectionIndex >= 3) {
+          actionItems.add(item);
+        } else {
+          keyPoints.add(item);
+        }
+        continue;
+      }
+
+      if (sectionIndex <= 1) {
+        overviewLines.add(line);
+      } else if (sectionIndex == 2) {
+        keyPoints.add(line);
+      } else {
+        actionItems.add(line);
+      }
+    }
+
+    if (!sawHeading && keyPoints.isEmpty && actionItems.isEmpty) {
+      return null;
+    }
+
+    return MeetingSummaryResult(
+      overview: overviewLines.join('\n').trim(),
+      keyPoints: keyPoints,
+      actionItems: actionItems,
       rawOutput: rawText,
     );
   }

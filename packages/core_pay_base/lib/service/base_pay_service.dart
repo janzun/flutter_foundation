@@ -25,6 +25,47 @@ abstract class BasePayService {
   @protected
   final ValueNotifier<bool> activeEntitlementNotifier = ValueNotifier<bool>(false);
 
+  bool _isDisposed = false;
+  bool _isTransactionInFlight = false;
+
+  /// 服务是否已释放
+  bool get isDisposed => _isDisposed;
+
+  /// 当前是否存在进行中的购买/恢复交易
+  bool get isTransactionInFlight => _isTransactionInFlight;
+
+  /// 安全写入权益状态（自动拦截 dispose 后的悬空写入）
+  @protected
+  void setActiveEntitlement(bool active) {
+    if (_isDisposed) return;
+    if (activeEntitlementNotifier.value != active) {
+      activeEntitlementNotifier.value = active;
+    }
+  }
+
+  /// 交易防重入互斥锁（防止双击 CTA 造成重复扣款或中断已打开的收银台）
+  @protected
+  Future<PayResult> runGuardedTransaction(
+    Future<PayResult> Function() action, {
+    String? productCode,
+  }) async {
+    if (_isDisposed) {
+      return PayResult.failed('Payment service has been disposed', productCode: productCode);
+    }
+    if (_isTransactionInFlight) {
+      return PayResult.failed(
+        'Another payment transaction is already in progress',
+        productCode: productCode,
+      );
+    }
+    _isTransactionInFlight = true;
+    try {
+      return await action();
+    } finally {
+      _isTransactionInFlight = false;
+    }
+  }
+
   /// 商店本地已核验的有效非消耗/订阅权益响应式状态
   ValueListenable<bool> get hasActiveEntitlement => activeEntitlementNotifier;
 
@@ -124,6 +165,8 @@ abstract class BasePayService {
   /// 释放资源
   @mustCallSuper
   void dispose() {
+    if (_isDisposed) return;
+    _isDisposed = true;
     activeEntitlementNotifier.dispose();
   }
 

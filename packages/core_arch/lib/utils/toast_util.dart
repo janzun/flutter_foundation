@@ -13,8 +13,8 @@ class ToastUtil {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
 
-  static bool _isLoadingShowing = false;
-  static BuildContext? _loadingDialogContext;
+  static Route<void>? _loadingRoute;
+  static NavigatorState? _loadingNavigator;
 
   /// 展示悬浮 SnackBar 轻提示
   ///
@@ -69,78 +69,76 @@ class ToastUtil {
 
   /// 显示全屏阻塞式 Loading
   static void showLoading({String message = '加载中...'}) {
-    final context = navigatorKey.currentContext;
-    if (context == null || _isLoadingShowing) return;
+    final navigator = navigatorKey.currentState;
+    if (navigator == null || _loadingRoute != null) return;
 
-    _isLoadingShowing = true;
-    showDialog<void>(
-      context: context,
+    final route = DialogRoute<void>(
+      context: navigator.context,
       barrierDismissible: false,
-      useRootNavigator: true,
-      builder: (ctx) {
-        _loadingDialogContext = ctx;
-        return PopScope(
-          canPop: false,
-          child: Center(
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 20,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.8),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(
-                      width: 32,
-                      height: 32,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+      builder: (_) => PopScope(
+        canPop: false,
+        child: Center(
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 20,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.8),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                  if (message.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      message,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
                       ),
                     ),
-                    if (message.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      Text(
-                        message,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ],
                   ],
-                ),
+                ],
               ),
             ),
           ),
-        );
-      },
-    ).whenComplete(() {
-      // 当弹窗因任何原因（包含底层路由被替换）销毁时，自动复位状态
-      _isLoadingShowing = false;
-      _loadingDialogContext = null;
+        ),
+      ),
+    );
+
+    _loadingRoute = route;
+    _loadingNavigator = navigator;
+    navigator.push(route);
+
+    route.popped.whenComplete(() {
+      if (identical(_loadingRoute, route)) {
+        _loadingRoute = null;
+        _loadingNavigator = null;
+      }
     });
   }
 
-  /// 关闭全屏阻塞式 Loading（精准靶向关闭，杜绝盲目 pop 误关闭业务页面路由）
+  /// 关闭全屏阻塞式 Loading（精准移除 Loading 路由本身，杜绝同帧竞态与误关业务弹窗）
   static void hideLoading() {
-    if (!_isLoadingShowing) return;
-    _isLoadingShowing = false;
+    final route = _loadingRoute;
+    final navigator = _loadingNavigator;
+    _loadingRoute = null;
+    _loadingNavigator = null;
 
-    final dialogCtx = _loadingDialogContext;
-    _loadingDialogContext = null;
-
-    if (dialogCtx != null && dialogCtx.mounted) {
-      final navigator = Navigator.of(dialogCtx, rootNavigator: true);
-      if (navigator.canPop()) {
-        navigator.pop();
-      }
+    if (route != null && navigator != null && navigator.mounted && route.isActive) {
+      navigator.removeRoute(route);
     }
   }
 }

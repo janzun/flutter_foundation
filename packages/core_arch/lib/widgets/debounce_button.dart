@@ -59,11 +59,12 @@ class _DebounceTapState extends State<DebounceTap> {
 }
 
 /// 预设样式的通用防抖按钮组件
-class DebounceButton extends StatelessWidget {
+class DebounceButton extends StatefulWidget {
   final Widget child;
   final VoidCallback? onPressed;
   final Duration debounceDuration;
   final ButtonStyle? style;
+  final bool enableFeedback;
 
   const DebounceButton({
     super.key,
@@ -71,18 +72,37 @@ class DebounceButton extends StatelessWidget {
     required this.onPressed,
     this.debounceDuration = const Duration(milliseconds: 500),
     this.style,
+    this.enableFeedback = true,
   });
 
   @override
+  State<DebounceButton> createState() => _DebounceButtonState();
+}
+
+class _DebounceButtonState extends State<DebounceButton> {
+  DateTime? _lastTapTime;
+
+  void _handlePressed() {
+    final callback = widget.onPressed;
+    if (callback == null) return;
+
+    final now = DateTime.now();
+    if (_lastTapTime == null ||
+        now.difference(_lastTapTime!) > widget.debounceDuration) {
+      _lastTapTime = now;
+      if (widget.enableFeedback) {
+        HapticFeedback.lightImpact();
+      }
+      callback();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return DebounceTap(
-      duration: debounceDuration,
-      onTap: onPressed,
-      child: ElevatedButton(
-        style: style,
-        onPressed: null, // 由外层 DebounceTap 统一处理防抖与反馈，避免重复触发
-        child: child,
-      ),
+    return ElevatedButton(
+      style: widget.style,
+      onPressed: widget.onPressed != null ? _handlePressed : null,
+      child: widget.child,
     );
   }
 }

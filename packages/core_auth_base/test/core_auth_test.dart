@@ -84,6 +84,101 @@ void main() {
       expect(user.pointsBalance, equals(0));
       expect(user.entitlements, isEmpty);
     });
+
+    test('UserData.pointsBalance and getBalance filter out expired and inactive entitlements', () {
+      final past = DateTime.now().subtract(const Duration(days: 1)).toIso8601String();
+      final future = DateTime.now().add(const Duration(days: 1)).toIso8601String();
+      final user = UserData.fromJson({
+        'id': 'u-1',
+        'display_name': 'Tester',
+        'entitlements': [
+          {
+            'type': 'points',
+            'code': 'standard_point',
+            'status': 'frozen',
+            'balance': 500.0,
+          },
+          {
+            'type': 'points',
+            'code': 'standard_point',
+            'status': 'active',
+            'balance': 300.0,
+            'expire_at': past,
+          },
+          {
+            'type': 'quota',
+            'code': 'ai_calls',
+            'status': 'active',
+            'balance': 99.0,
+            'expire_at': past,
+          },
+          {
+            'type': 'quota',
+            'code': 'ai_calls_valid',
+            'status': 'active',
+            'balance': 12.0,
+            'expire_at': future,
+          },
+        ],
+      });
+
+      expect(user.pointsBalance, equals(0));
+      expect(user.getBalance('ai_calls'), equals(0.0));
+      expect(user.getBalance('ai_calls_valid'), equals(12.0));
+    });
+  });
+
+  group('Auth Lifecycle & ErrorCode Tests', () {
+    test('Auth.initialize disposes previous service and Auth.dispose resets isInitialized', () {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-anon-key',
+      );
+      addTearDown(client.dispose);
+
+      final first = _TestAuthService(client: client, appId: 'app-1');
+      final second = _TestAuthService(client: client, appId: 'app-1');
+
+      Auth.registerService(first);
+      expect(Auth.isInitialized, isTrue);
+      expect(first.isDisposed, isFalse);
+
+      Auth.registerService(second);
+      expect(first.isDisposed, isTrue);
+      expect(second.isDisposed, isFalse);
+
+      Auth.dispose();
+      expect(second.isDisposed, isTrue);
+      expect(Auth.isInitialized, isFalse);
+    });
+
+    test('oauthCanceled is distinct from oauthFailed and oauthPending', () {
+      expect(AuthErrorCode.oauthCanceled, equals(20007));
+      expect(AuthErrorCode.oauthCanceled, isNot(AuthErrorCode.oauthFailed));
+      expect(AuthErrorCode.oauthCanceled, isNot(AuthErrorCode.oauthPending));
+    });
+
+    test('signOut clears pending anonymous uid and does not throw after dispose', () async {
+      SharedPreferences.setMockInitialValues({});
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-anon-key',
+      );
+      addTearDown(client.dispose);
+
+      final service = _TestAuthService(client: client, appId: 'app-1');
+      await service.savePendingAnon('anon-to-clear');
+      expect(await service.peekPendingAnon(), equals('anon-to-clear'));
+
+      await service.signOut();
+      expect(await service.peekPendingAnon(), isNull);
+
+      service.dispose();
+      // Calling refreshProfile / signOut after dispose must not throw StateError
+      await service.signOut();
+      final res = await service.syncNow();
+      expect(res.isFailure, isTrue);
+    });
   });
 
   group('DefaultAuthService unimplemented OAuth fallback Test', () {
@@ -167,7 +262,11 @@ class _TestAuthService extends BaseAuthService {
 
   Future<void> savePendingAnon(String? uid) => persistPendingAnonymousUid(uid);
 
+  Future<String?> peekPendingAnon() => peekPendingAnonymousUid();
+
   Future<String?> takePendingAnon() => consumePendingAnonymousUid();
+
+  Future<AuthResult<UserData>> syncNow() => syncAndEmit();
 
   Future<T> executeDirect<T>(Future<T> Function() action) => runDirectAuth(action);
 }

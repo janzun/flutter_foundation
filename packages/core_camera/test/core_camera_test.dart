@@ -1,9 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
-import 'dart:ui';
-
 import 'package:core_camera/core_camera.dart';
-import 'package:flutter/painting.dart' show BoxFit;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -101,6 +99,184 @@ void main() {
         onDispose: () async => events.add('disposeB_final'),
       );
       expect(events.last, 'disposeB_final');
+    });
+
+    test('preempted old session releaseSession does not kill active new session', () async {
+      final tokenA = Object();
+      final tokenB = Object();
+      var disposeACount = 0;
+      var disposeBCount = 0;
+
+      await CameraSessionGuard.instance.acquireAndInitialize<void>(
+        token: tokenA,
+        onInitialize: () async {},
+        onDispose: () async => disposeACount++,
+      );
+
+      // Page B preempts Page A -> Page A disposed once
+      await CameraSessionGuard.instance.acquireAndInitialize<void>(
+        token: tokenB,
+        onInitialize: () async {},
+        onDispose: () async => disposeBCount++,
+      );
+      expect(disposeACount, 1);
+      expect(CameraSessionGuard.instance.hasActiveSession, isTrue);
+
+      // Later Page A widget tree disposes -> must NOT invoke onDispose or clear tokenB
+      await CameraSessionGuard.instance.releaseSession(
+        token: tokenA,
+        onDispose: () async => disposeACount++,
+      );
+      expect(disposeACount, 1);
+      expect(disposeBCount, 0);
+      expect(CameraSessionGuard.instance.hasActiveSession, isTrue);
+
+      // Finally Page B disposes cleanly
+      await CameraSessionGuard.instance.releaseSession(
+        token: tokenB,
+        onDispose: () async => disposeBCount++,
+      );
+      expect(disposeBCount, 1);
+      expect(CameraSessionGuard.instance.hasActiveSession, isFalse);
+    });
+  });
+
+  group('CameraController & CoreCameraViewport Regression Tests', () {
+    const methodChannel = MethodChannel('com.core.camera/methods');
+    late List<String> invokedMethods;
+    const backCam = CameraDescription(
+      name: '0',
+      lensDirection: CameraLensDirection.back,
+      sensorOrientation: 90,
+    );
+
+    setUp(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      invokedMethods = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(methodChannel, (call) async {
+        invokedMethods.add(call.method);
+        switch (call.method) {
+          case 'initialize':
+            return <String, dynamic>{
+              'textureId': 42,
+              'previewWidth': 1440.0,
+              'previewHeight': 1080.0,
+              'sensorOrientation': 90,
+              'handlesCropAndRotation': true,
+            };
+          case 'getCapabilities':
+            return <String, dynamic>{
+              'minZoom': 1.0,
+              'maxZoom': 5.0,
+              'minExposureOffset': -2.0,
+              'maxExposureOffset': 2.0,
+              'exposureStep': 0.25,
+              'hasFlash': true,
+              'hasTorch': true,
+              'isZslSupported': true,
+              'supportedAnalyzers': ['faceDetection', 'barcodeScanning'],
+            };
+          case 'captureBurstFrame':
+            return <String, dynamic>{
+              'mainPath': '/tmp/burst.jpg',
+              'width': 1200,
+              'height': 900,
+            };
+          case 'captureHighResZsl':
+            return <String, dynamic>{
+              'mainPath': '/tmp/zsl.jpg',
+              'width': 4000,
+              'height': 3000,
+            };
+          default:
+            return null;
+        }
+      });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(methodChannel, null);
+    });
+
+    test('preempted controller resets isInitialized/textureId and late dispose does not kill new session', () async {
+      final controllerA = CameraController.v2(backCam);
+      final controllerB = CameraController.v2(backCam);
+
+      await controllerA.initialize();
+      expect(controllerA.value.isInitialized, isTrue);
+      expect(controllerA.textureId, 42);
+
+      // Controller B preempts A
+      await controllerB.initialize();
+      expect(controllerA.value.isInitialized, isFalse);
+      expect(controllerA.textureId, -1);
+      expect(controllerB.value.isInitialized, isTrue);
+
+      invokedMethods.clear();
+      await controllerA.dispose();
+      // Must NOT send native 'dispose' for B
+      expect(invokedMethods.contains('dispose'), isFalse);
+
+      await controllerB.dispose();
+      expect(invokedMethods.contains('dispose'), isTrue);
+    });
+
+    test('setAnalyzers updates controller.analyzers and captureBurstFrame rejects while paused', () async {
+      final controller = CameraController.v2(backCam);
+      await controller.initialize();
+      expect(controller.analyzers, isEmpty);
+
+      await controller.setAnalyzers({AnalyzerType.barcodeScanning});
+      expect(controller.analyzers, {AnalyzerType.barcodeScanning});
+
+      await controller.pausePreview();
+      expect(controller.value.isPreviewPaused, isTrue);
+      await expectLater(
+        controller.captureBurstFrame(),
+        throwsA(
+          isA<CameraException>().having((e) => e.code, 'code', 'PreviewPaused'),
+        ),
+      );
+
+      await controller.resumePreview();
+      final res = await controller.captureBurstFrame();
+      expect(res.mainPath, '/tmp/burst.jpg');
+
+      await controller.dispose();
+    });
+
+    testWidgets('CoreCameraViewport survives tiny viewport tap and shutter flash disposal cleanly', (tester) async {
+      final controller = CameraController.v2(backCam);
+      await tester.runAsync(() => controller.initialize());
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 36,
+              height: 40,
+              child: CoreCameraViewport(
+                controller: controller,
+                aspectRatio: CameraAspectRatio.fullScreen,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Tapping a tiny viewport should not throw RangeError/ArgumentError in exposure slider clamp
+      await tester.tap(find.byType(CoreCameraViewport));
+      await tester.pump();
+
+      // Trigger shutter flash and immediately unmount -> Timer must be cancelled with no pending timer error
+      controller.value = controller.value.copyWith(isTakingPicture: true);
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      await tester.runAsync(() => controller.dispose());
     });
   });
 

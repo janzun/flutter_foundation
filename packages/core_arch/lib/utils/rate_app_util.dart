@@ -32,7 +32,7 @@ class RateAppUtil {
     _busy = true;
     try {
       final now = _now();
-      final firstSeen = _ensureFirstSeen(now);
+      final firstSeen = await _ensureFirstSeen(now);
 
       final countKey = '$_kCountPrefix$eventKey';
       final count = SpUtil.getInt(countKey) + 1;
@@ -54,9 +54,9 @@ class RateAppUtil {
       final client = _client();
       if (!await client.isAvailable()) return false;
 
+      await client.requestReview();
       await SpUtil.setInt(_kLastPrompt, now.millisecondsSinceEpoch);
       await SpUtil.setString(_kPromptedVersion, version);
-      await client.requestReview();
       return true;
     } catch (e) {
       debugPrint('RateAppUtil.trigger failed: $e');
@@ -82,10 +82,10 @@ class RateAppUtil {
   // 内部实现
   // ---------------------------------------------------------------------------
 
-  static DateTime _ensureFirstSeen(DateTime now) {
+  static Future<DateTime> _ensureFirstSeen(DateTime now) async {
     final ms = SpUtil.getInt(_kFirstSeen);
     if (ms > 0) return DateTime.fromMillisecondsSinceEpoch(ms);
-    SpUtil.setInt(_kFirstSeen, now.millisecondsSinceEpoch);
+    await SpUtil.setInt(_kFirstSeen, now.millisecondsSinceEpoch);
     return now;
   }
 

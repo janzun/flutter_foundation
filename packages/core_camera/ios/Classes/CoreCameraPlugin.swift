@@ -18,6 +18,7 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
     private var videoOutput: AVCaptureVideoDataOutput?
     private var latestPixelBuffer: CVPixelBuffer?
     private let pixelBufferLock = NSLock()
+    private let stateLock = NSLock()
 
     private var pendingPhotoResult: FlutterResult?
     private var pendingPhotoOptions: [String: Any]?
@@ -32,6 +33,12 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
     private var enabledAnalyzers: Set<String> = []
 
     private let visionAnalyzers = VisionAnalyzers()
+
+    private func withStateLock<T>(_ body: () -> T) -> T {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return body()
+    }
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let instance = CoreCameraPlugin()
@@ -91,12 +98,14 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                 analyzersList = (legacyMode == "none") ? [] : ["faceDetection"]
             }
 
-            self.isFrontFacing = (lensDirection == "front")
-            self.currentAspectRatio = aspectRatio
-            self.enableFaceAutoFocus = enableAutoFocus
-            self.enabledAnalyzers = Set(analyzersList ?? [])
-            self.isAnalysisPaused = false
-            self.isPreviewPaused = false
+            withStateLock {
+                self.isFrontFacing = (lensDirection == "front")
+                self.currentAspectRatio = aspectRatio
+                self.enableFaceAutoFocus = enableAutoFocus
+                self.enabledAnalyzers = Set(analyzersList ?? [])
+                self.isAnalysisPaused = false
+                self.isPreviewPaused = false
+            }
             initializeCamera(cameraName: cameraName, aspectRatio: aspectRatio, result: result)
 
         case "getCapabilities":
@@ -117,22 +126,36 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
         case "pausePreview":
             sessionQueue.async { [weak self] in
-                self?.isPreviewPaused = true
-                self?.isAnalysisPaused = true
-                self?.captureSession?.stopRunning()
+                guard let self = self else {
+                    DispatchQueue.main.async { result(nil) }
+                    return
+                }
+                self.withStateLock {
+                    self.isPreviewPaused = true
+                    self.isAnalysisPaused = true
+                }
+                self.captureSession?.stopRunning()
+                self.pixelBufferLock.lock()
+                self.latestPixelBuffer = nil
+                self.pixelBufferLock.unlock()
+                DispatchQueue.main.async { result(nil) }
             }
-            result(nil)
 
         case "resumePreview":
             sessionQueue.async { [weak self] in
-                guard let self = self else { return }
-                self.isPreviewPaused = false
-                self.isAnalysisPaused = false
+                guard let self = self else {
+                    DispatchQueue.main.async { result(nil) }
+                    return
+                }
+                self.withStateLock {
+                    self.isPreviewPaused = false
+                    self.isAnalysisPaused = false
+                }
                 if let session = self.captureSession, !session.isRunning {
                     session.startRunning()
                 }
+                DispatchQueue.main.async { result(nil) }
             }
-            result(nil)
 
         case "setFocusAndExposurePoint":
             if let args = call.arguments as? [String: Any],
@@ -188,27 +211,26 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
         case "setAnalysisPaused":
             if let args = call.arguments as? [String: Any],
                let paused = args["paused"] as? Bool {
-                isAnalysisPaused = paused
+                withStateLock { self.isAnalysisPaused = paused }
             }
             result(nil)
 
         case "setAnalyzers":
             if let args = call.arguments as? [String: Any],
                let list = args["analyzers"] as? [String] {
-                enabledAnalyzers = Set(list)
+                withStateLock { self.enabledAnalyzers = Set(list) }
             }
             result(nil)
 
         case "setAnalyzerMode":
             if let args = call.arguments as? [String: Any],
                let mode = args["analyzerMode"] as? String {
-                isAnalysisPaused = (mode == "none")
+                withStateLock { self.isAnalysisPaused = (mode == "none") }
             }
             result(nil)
 
         case "dispose":
-            disposeSession()
-            result(nil)
+            disposeSession(result: result)
 
         default:
             result(FlutterMethodNotImplemented)
@@ -354,10 +376,11 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                 session.sessionPreset = .high
             }
 
+            let frontFacing = self.withStateLock { self.isFrontFacing }
             let device = AVCaptureDevice(uniqueID: cameraName) ?? AVCaptureDevice.default(
                 .builtInWideAngleCamera,
                 for: .video,
-                position: self.isFrontFacing ? .front : .back
+                position: frontFacing ? .front : .back
             )
 
             guard let captureDevice = device,
@@ -383,7 +406,7 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                     if connection.isVideoOrientationSupported {
                         connection.videoOrientation = .portrait
                     }
-                    if self.isFrontFacing && connection.isVideoMirroringSupported {
+                    if frontFacing && connection.isVideoMirroringSupported {
                         connection.isVideoMirrored = true
                     }
                 }
@@ -409,11 +432,21 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             let previewHeight = Double(min(dims.width, dims.height))
 
             DispatchQueue.main.async {
+                var registeredId: Int64 = -1
                 if let registry = self.textureRegistry {
-                    self.textureId = registry.register(self)
+                    registeredId = registry.register(self)
+                }
+                self.withStateLock {
+                    self.textureId = registeredId
+                }
+                self.pixelBufferLock.lock()
+                let hasBufferedFrame = self.latestPixelBuffer != nil
+                self.pixelBufferLock.unlock()
+                if registeredId >= 0 && hasBufferedFrame {
+                    self.textureRegistry?.textureFrameAvailable(registeredId)
                 }
                 result([
-                    "textureId": self.textureId,
+                    "textureId": registeredId,
                     "previewWidth": previewWidth > 0 ? previewWidth : 1440.0,
                     "previewHeight": previewHeight > 0 ? previewHeight : 1080.0,
                     "sensorOrientation": 0,
@@ -425,6 +458,12 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
     // MARK: - Dual-Track Capture
     private func captureBurstFrame(options: [String: Any]?, result: @escaping FlutterResult) {
+        let (paused, aspect) = withStateLock { (self.isPreviewPaused, self.currentAspectRatio) }
+        if paused {
+            result(FlutterError(code: "PreviewPaused", message: "Cannot capture burst frame while preview is paused", details: nil))
+            return
+        }
+
         pixelBufferLock.lock()
         let buffer = latestPixelBuffer
         pixelBufferLock.unlock()
@@ -434,7 +473,6 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             return
         }
 
-        let aspect = currentAspectRatio
         ioQueue.async {
             do {
                 let processed = try NativeMediaProcessor.processPixelBuffer(
@@ -461,16 +499,22 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                 }
                 return
             }
-            if self.pendingPhotoResult != nil {
+
+            let flashMode: String? = self.withStateLock {
+                if self.pendingPhotoResult != nil {
+                    return nil
+                }
+                self.pendingPhotoResult = result
+                self.pendingPhotoOptions = options
+                self.pendingPhotoLegacyMode = legacyMode
+                return self.currentFlashMode
+            }
+            guard let activeFlashMode = flashMode else {
                 DispatchQueue.main.async {
                     result(FlutterError(code: "PreviousCapturePending", message: "A capture is already in progress", details: nil))
                 }
                 return
             }
-
-            self.pendingPhotoResult = result
-            self.pendingPhotoOptions = options
-            self.pendingPhotoLegacyMode = legacyMode
 
             let settings = AVCapturePhotoSettings()
             settings.isHighResolutionPhotoEnabled = true
@@ -478,7 +522,7 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                 settings.photoQualityPrioritization = .balanced
             }
             if let device = self.currentDevice, device.hasFlash {
-                switch self.currentFlashMode {
+                switch activeFlashMode {
                 case "auto": settings.flashMode = .auto
                 case "always": settings.flashMode = .on
                 default: settings.flashMode = .off
@@ -492,12 +536,20 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
     }
 
     public func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        guard let callback = pendingPhotoResult else { return }
-        let options = pendingPhotoOptions
-        let legacyMode = pendingPhotoLegacyMode
-        pendingPhotoResult = nil
-        pendingPhotoOptions = nil
-        pendingPhotoLegacyMode = false
+        let capturedState: (FlutterResult?, [String: Any]?, Bool, String) = withStateLock {
+            let cb = self.pendingPhotoResult
+            let opts = self.pendingPhotoOptions
+            let legacy = self.pendingPhotoLegacyMode
+            let aspect = self.currentAspectRatio
+            self.pendingPhotoResult = nil
+            self.pendingPhotoOptions = nil
+            self.pendingPhotoLegacyMode = false
+            return (cb, opts, legacy, aspect)
+        }
+        guard let callback = capturedState.0 else { return }
+        let options = capturedState.1
+        let legacyMode = capturedState.2
+        let aspect = capturedState.3
 
         if let error = error {
             DispatchQueue.main.async {
@@ -513,7 +565,6 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
             return
         }
 
-        let aspect = currentAspectRatio
         ioQueue.async {
             if legacyMode {
                 let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent("CAP_\(UUID().uuidString).jpg")
@@ -545,20 +596,23 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
 
     // MARK: - Video Frame Output & Vision Analysis
     public func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        if isPreviewPaused { return }
+        let (paused, analysisPaused, analyzers, currentTexId) = withStateLock {
+            (self.isPreviewPaused, self.isAnalysisPaused, self.enabledAnalyzers, self.textureId)
+        }
+        if paused { return }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
         pixelBufferLock.lock()
         latestPixelBuffer = pixelBuffer
         pixelBufferLock.unlock()
 
-        if textureId >= 0 {
-            textureRegistry?.textureFrameAvailable(textureId)
+        if currentTexId >= 0 {
+            textureRegistry?.textureFrameAvailable(currentTexId)
         }
 
-        if isAnalysisPaused || enabledAnalyzers.isEmpty { return }
+        if analysisPaused || analyzers.isEmpty { return }
 
-        visionAnalyzers.analyze(pixelBuffer: pixelBuffer, enabledAnalyzers: enabledAnalyzers) { [weak self] payload in
+        visionAnalyzers.analyze(pixelBuffer: pixelBuffer, enabledAnalyzers: analyzers) { [weak self] payload in
             DispatchQueue.main.async {
                 self?.eventSink?(payload)
             }
@@ -568,10 +622,11 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
     // MARK: - Controls
     private func setFocusAndExposure(x: CGFloat, y: CGFloat) {
         sessionQueue.async { [weak self] in
-            guard let device = self?.currentDevice else { return }
+            guard let self = self, let device = self.currentDevice else { return }
+            let frontFacing = self.withStateLock { self.isFrontFacing }
             do {
                 try device.lockForConfiguration()
-                let point = CGPoint(x: y, y: 1.0 - x)
+                let point = frontFacing ? CGPoint(x: y, y: x) : CGPoint(x: y, y: 1.0 - x)
                 if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
                     device.focusPointOfInterest = point
                     device.focusMode = .autoFocus
@@ -628,7 +683,9 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
     }
 
     private func setFlashMode(_ mode: String) {
-        currentFlashMode = mode
+        withStateLock {
+            self.currentFlashMode = mode
+        }
         sessionQueue.async { [weak self] in
             guard let device = self?.currentDevice, device.hasTorch else { return }
             do {
@@ -644,13 +701,31 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
     }
 
     // MARK: - Dispose
-    private func disposeSession() {
+    private func disposeSession(result: @escaping FlutterResult) {
         sessionQueue.async { [weak self] in
             self?.disposeSessionSync()
+            DispatchQueue.main.async {
+                result(nil)
+            }
         }
     }
 
     private func disposeSessionSync() {
+        let (pendingCallback, oldTextureId) = withStateLock { () -> (FlutterResult?, Int64) in
+            let cb = self.pendingPhotoResult
+            self.pendingPhotoResult = nil
+            self.pendingPhotoOptions = nil
+            self.pendingPhotoLegacyMode = false
+            let id = self.textureId
+            self.textureId = -1
+            return (cb, id)
+        }
+        if let callback = pendingCallback {
+            DispatchQueue.main.async {
+                callback(FlutterError(code: "Disposed", message: "Camera session disposed during capture", details: nil))
+            }
+        }
+
         captureSession?.stopRunning()
         captureSession = nil
         currentDevice = nil
@@ -659,11 +734,9 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
         pixelBufferLock.lock()
         latestPixelBuffer = nil
         pixelBufferLock.unlock()
-        if textureId >= 0 {
-            let id = textureId
-            textureId = -1
+        if oldTextureId >= 0 {
             DispatchQueue.main.async { [weak self] in
-                self?.textureRegistry?.unregisterTexture(id)
+                self?.textureRegistry?.unregisterTexture(oldTextureId)
             }
         }
     }
@@ -724,16 +797,23 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
         let width = isSwappedOrientation ? CGFloat(cgImage.height) : CGFloat(cgImage.width)
         let height = isSwappedOrientation ? CGFloat(cgImage.width) : CGFloat(cgImage.height)
 
+        var replied = false
+        let replyOnce: (Any?) -> Void = { value in
+            if replied { return }
+            replied = true
+            DispatchQueue.main.async {
+                result(value)
+            }
+        }
+
             let request = VNDetectFaceLandmarksRequest { req, err in
                 if let err = err {
-                    DispatchQueue.main.async {
-                        result(FlutterError(code: "AnalysisFailed", message: err.localizedDescription, details: nil))
-                    }
+                    replyOnce(FlutterError(code: "AnalysisFailed", message: err.localizedDescription, details: nil))
                     return
                 }
 
                 guard let observations = req.results as? [VNFaceObservation] else {
-                    DispatchQueue.main.async { result([]) }
+                    replyOnce([])
                     return
                 }
 
@@ -807,18 +887,14 @@ public class CoreCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, Fl
                     serializedFaces.append(faceMap)
                 }
 
-                DispatchQueue.main.async {
-                    result(serializedFaces)
-                }
+                replyOnce(serializedFaces)
             }
 
             let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
             do {
                 try handler.perform([request])
             } catch {
-                DispatchQueue.main.async {
-                    result(FlutterError(code: "HandlerError", message: error.localizedDescription, details: nil))
-                }
+                replyOnce(FlutterError(code: "HandlerError", message: error.localizedDescription, details: nil))
             }
     }
 

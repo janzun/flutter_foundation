@@ -150,6 +150,7 @@ class ComparisonPaywallView extends StatelessWidget {
                       PaywallErrorBanner(
                         message: controller.errorMessage,
                         isRestore: controller.isRestoreError,
+                        isLoadError: controller.isLoadError,
                       ),
                       PaywallCtaButton(
                         label: controller.resolvedCtaText,
@@ -230,26 +231,32 @@ class _ComparisonTable extends StatelessWidget {
               children: [
                 const Expanded(child: SizedBox.shrink()),
                 SizedBox(
-                  width: 56,
-                  child: Text(
-                    freeLabel,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: secondaryColor,
+                  width: 64,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      freeLabel,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: secondaryColor,
+                      ),
                     ),
                   ),
                 ),
                 SizedBox(
-                  width: 56,
-                  child: Text(
-                    proLabel,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: primary,
+                  width: 64,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      proLabel,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: primary,
+                      ),
                     ),
                   ),
                 ),
@@ -269,7 +276,7 @@ class _ComparisonTable extends StatelessWidget {
                     ),
                   ),
                   SizedBox(
-                    width: 56,
+                    width: 64,
                     child: Center(
                       child: features[i].includedInFree
                           ? Icon(Icons.check_rounded, size: 18, color: secondaryColor)
@@ -280,7 +287,7 @@ class _ComparisonTable extends StatelessWidget {
                     ),
                   ),
                   SizedBox(
-                    width: 56,
+                    width: 64,
                     child: Center(
                       child: Icon(Icons.check_circle_rounded, size: 18, color: primary),
                     ),
@@ -342,27 +349,27 @@ class _ComparisonPlanTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(
-                        child: Text(
-                          plan.title,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: textColor,
-                          ),
+                      Text(
+                        plan.title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: textColor,
                         ),
                       ),
-                      if (plan.badgeText != null && plan.badgeText!.isNotEmpty) ...[
-                        const SizedBox(width: 8),
+                      if (plan.badgeText != null && plan.badgeText!.isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: primary,
+                            color: theme.resolveBadge(context),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -374,7 +381,6 @@ class _ComparisonPlanTile extends StatelessWidget {
                             ),
                           ),
                         ),
-                      ],
                     ],
                   ),
                   if (plan.description != null && plan.description!.isNotEmpty)
@@ -389,33 +395,40 @@ class _ComparisonPlanTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  plan.localizedPrice,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: textColor,
-                  ),
-                ),
-                if (plan.originalPrice != null && plan.originalPrice!.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 130),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
                   Text(
-                    plan.originalPrice!,
+                    plan.localizedPrice,
+                    textAlign: TextAlign.end,
                     style: TextStyle(
-                      fontSize: 11,
-                      color: secondaryColor,
-                      decoration: TextDecoration.lineThrough,
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: textColor,
                     ),
                   ),
-                if (plan.pricePerUnitText != null &&
-                    plan.pricePerUnitText!.isNotEmpty)
-                  Text(
-                    plan.pricePerUnitText!,
-                    style: TextStyle(fontSize: 11, color: secondaryColor),
-                  ),
-              ],
+                  if (plan.originalPrice != null &&
+                      plan.originalPrice!.isNotEmpty)
+                    Text(
+                      plan.originalPrice!,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: secondaryColor,
+                        decoration: TextDecoration.lineThrough,
+                      ),
+                    ),
+                  if (plan.pricePerUnitText != null &&
+                      plan.pricePerUnitText!.isNotEmpty)
+                    Text(
+                      plan.pricePerUnitText!,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontSize: 11, color: secondaryColor),
+                    ),
+                ],
+              ),
             ),
           ],
         ),

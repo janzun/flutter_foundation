@@ -50,19 +50,32 @@ class UserSyncService {
   }
 
   /// 将旧匿名访客账号 ([fromSupabaseUid]) 下已持有的全量权益（会员、积分、次数及任意自定义权益）安全合并至当前正式账号
-  Future<void> migrateAnonymousEntitlements(String fromSupabaseUid) async {
+  ///
+  /// 返回 `true` 表示服务端确认迁移完成（或无需迁移），返回 `false` 表示发生网络/业务异常，调用方应保留待迁移 UID 以便下次重试。
+  Future<bool> migrateAnonymousEntitlements(String fromSupabaseUid) async {
     try {
-      await client.schema(schema).rpc(
+      final response = await client.schema(schema).rpc(
         'migrate_anonymous_entitlements',
         params: {
           'p_app_id': appId,
           'p_from_supabase_uid': fromSupabaseUid,
         },
       );
+      if (response is Map) {
+        final code = response['code'];
+        if (code is int && code != AuthErrorCode.success) {
+          debugPrint(
+            'UserSyncService.migrateAnonymousEntitlements returned error code=$code',
+          );
+          return false;
+        }
+      }
+      return true;
     } catch (e, stack) {
       debugPrint(
-        'UserSyncService.migrateAnonymousEntitlements(from: $fromSupabaseUid) failed: $e\n$stack',
+        'UserSyncService.migrateAnonymousEntitlements failed: $e\n$stack',
       );
+      return false;
     }
   }
 }

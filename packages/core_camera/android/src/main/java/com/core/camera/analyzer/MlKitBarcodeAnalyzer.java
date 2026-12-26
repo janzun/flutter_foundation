@@ -30,6 +30,7 @@ public class MlKitBarcodeAnalyzer implements NativeFrameAnalyzer {
   private final BarcodeScanner scanner;
   private final AtomicBoolean isProcessing = new AtomicBoolean(false);
   private volatile boolean isPaused = false;
+  private volatile boolean isClosed = false;
   private volatile long lastAnalyzeTimeMs = 0L;
 
   public static boolean isAvailable() {
@@ -58,7 +59,7 @@ public class MlKitBarcodeAnalyzer implements NativeFrameAnalyzer {
 
   @Override
   public boolean canAnalyzeNow() {
-    if (isPaused || isProcessing.get()) {
+    if (isClosed || isPaused || isProcessing.get()) {
       return false;
     }
     long now = SystemClock.elapsedRealtime();
@@ -91,57 +92,64 @@ public class MlKitBarcodeAnalyzer implements NativeFrameAnalyzer {
     double uprightWidth = isRotated ? rawHeight : rawWidth;
     double uprightHeight = isRotated ? rawWidth : rawHeight;
 
-    InputImage inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees);
-    scanner
-        .process(inputImage)
-        .addOnSuccessListener(
-            barcodes -> {
-              List<Map<String, Object>> serialized = new ArrayList<>(barcodes.size());
-              for (Barcode barcode : barcodes) {
-                String rawValue = barcode.getRawValue();
-                if (rawValue == null || rawValue.isEmpty()) continue;
+    final InputImage inputImage;
+    try {
+      inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees);
+      scanner
+          .process(inputImage)
+          .addOnSuccessListener(
+              barcodes -> {
+                if (isClosed) return;
+                List<Map<String, Object>> serialized = new ArrayList<>(barcodes.size());
+                for (Barcode barcode : barcodes) {
+                  String rawValue = barcode.getRawValue();
+                  if (rawValue == null || rawValue.isEmpty()) continue;
 
-                Rect box = barcode.getBoundingBox();
-                Map<String, Object> item = new HashMap<>(8);
-                item.put("rawValue", rawValue);
-                if (barcode.getDisplayValue() != null) {
-                  item.put("displayValue", barcode.getDisplayValue());
-                }
-                item.put("format", formatToString(barcode.getFormat()));
-                if (box != null) {
-                  item.put("left", (double) box.left);
-                  item.put("top", (double) box.top);
-                  item.put("right", (double) box.right);
-                  item.put("bottom", (double) box.bottom);
-                }
-
-                Point[] corners = barcode.getCornerPoints();
-                if (corners != null && corners.length > 0) {
-                  List<Map<String, Object>> cornerList = new ArrayList<>(corners.length);
-                  for (Point pt : corners) {
-                    Map<String, Object> ptMap = new HashMap<>(2);
-                    ptMap.put("x", (double) pt.x);
-                    ptMap.put("y", (double) pt.y);
-                    cornerList.add(ptMap);
+                  Rect box = barcode.getBoundingBox();
+                  Map<String, Object> item = new HashMap<>(8);
+                  item.put("rawValue", rawValue);
+                  if (barcode.getDisplayValue() != null) {
+                    item.put("displayValue", barcode.getDisplayValue());
                   }
-                  item.put("corners", cornerList);
-                }
-                serialized.add(item);
-              }
+                  item.put("format", formatToString(barcode.getFormat()));
+                  if (box != null) {
+                    item.put("left", (double) box.left);
+                    item.put("top", (double) box.top);
+                    item.put("right", (double) box.right);
+                    item.put("bottom", (double) box.bottom);
+                  }
 
-              Map<String, Object> payload = new HashMap<>(5);
-              payload.put("type", "barcode");
-              payload.put("frameWidth", uprightWidth);
-              payload.put("frameHeight", uprightHeight);
-              payload.put("timestampMs", System.currentTimeMillis());
-              payload.put("barcodes", serialized);
-              callback.onAnalysisResult(payload);
-            })
-        .addOnCompleteListener(
-            task -> {
-              isProcessing.set(false);
-              onComplete.run();
-            });
+                  Point[] corners = barcode.getCornerPoints();
+                  if (corners != null && corners.length > 0) {
+                    List<Map<String, Object>> cornerList = new ArrayList<>(corners.length);
+                    for (Point pt : corners) {
+                      Map<String, Object> ptMap = new HashMap<>(2);
+                      ptMap.put("x", (double) pt.x);
+                      ptMap.put("y", (double) pt.y);
+                      cornerList.add(ptMap);
+                    }
+                    item.put("corners", cornerList);
+                  }
+                  serialized.add(item);
+                }
+
+                Map<String, Object> payload = new HashMap<>(5);
+                payload.put("type", "barcode");
+                payload.put("frameWidth", uprightWidth);
+                payload.put("frameHeight", uprightHeight);
+                payload.put("timestampMs", System.currentTimeMillis());
+                payload.put("barcodes", serialized);
+                callback.onAnalysisResult(payload);
+              })
+          .addOnCompleteListener(
+              task -> {
+                isProcessing.set(false);
+                onComplete.run();
+              });
+    } catch (Exception e) {
+      isProcessing.set(false);
+      onComplete.run();
+    }
   }
 
   @Override
@@ -151,6 +159,7 @@ public class MlKitBarcodeAnalyzer implements NativeFrameAnalyzer {
 
   @Override
   public void close() {
+    isClosed = true;
     try {
       scanner.close();
     } catch (Exception ignored) {

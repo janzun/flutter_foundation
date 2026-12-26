@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:core_paywall/core_paywall.dart';
+import 'package:core_paywall/src/utils/paywall_error_localizer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -90,6 +93,77 @@ void main() {
       expect(res, isNull);
       expect(purchaseCalled, isFalse);
       expect(ctrl.isBusy, isFalse);
+    });
+
+    test('dispose mid-purchase skips onPurchase and does not throw on notifyListeners',
+        () async {
+      final beforeCompleter = Completer<bool>();
+      var purchaseCalled = false;
+      final ctrl = PaywallController(
+        placement: 'home',
+        template: PaywallTemplate.classic,
+        plans: [subPlan],
+        strings: PaywallStrings.en(),
+        onBeforePurchase: (_) => beforeCompleter.future,
+        onPurchase: (_) async {
+          purchaseCalled = true;
+          return const PaywallPurchaseResult.success();
+        },
+      );
+
+      final purchaseFuture = ctrl.purchase();
+      ctrl.dispose();
+      beforeCompleter.complete(true);
+
+      final res = await purchaseFuture;
+      expect(res, isNull);
+      expect(purchaseCalled, isFalse);
+    });
+
+    test('throwing onEvent callback does not deadlock isBusy', () async {
+      final ctrl = PaywallController(
+        placement: 'home',
+        template: PaywallTemplate.classic,
+        plans: [subPlan],
+        strings: PaywallStrings.en(),
+        onEvent: (_) => throw StateError('analytics crashed'),
+        onPurchase: (_) async => const PaywallPurchaseResult.success(),
+      );
+
+      final res = await ctrl.purchase();
+      expect(res?.isPurchased, isTrue);
+      expect(ctrl.isBusy, isFalse);
+      ctrl.dispose();
+    });
+
+    test('English trial disclaimer discloses auto-renewal and async load error uses load fallback',
+        () async {
+      final en = PaywallStrings.en();
+      expect(en.trialDisclaimerTemplate.toLowerCase(), contains('automatically renews'));
+
+      final completer = Completer<List<PaywallPlan>>();
+      final ctrl = PaywallController(
+        placement: 'home',
+        template: PaywallTemplate.classic,
+        plans: completer.future,
+        strings: en,
+        onPurchase: (_) async => const PaywallPurchaseResult.success(),
+      );
+      expect(ctrl.isLoadingPlans, isTrue);
+
+      completer.completeError(Exception('boom'));
+      await Future<void>.delayed(Duration.zero);
+
+      expect(ctrl.isLoadingPlans, isFalse);
+      expect(ctrl.isLoadError, isTrue);
+      expect(
+        PaywallErrorLocalizer.localize(
+          ctrl.errorMessage!,
+          isLoadError: ctrl.isLoadError,
+        ),
+        contains('Failed to load plans'),
+      );
+      ctrl.dispose();
     });
   });
 
@@ -317,6 +391,120 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Today: Instant Full Access'), findsNothing);
         expect(find.textContaining('Permanent access'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Timeline, Comparison, Consumable, and SinglePurchase render cleanly at 320px and handle empty/single SKU',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 568);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        // 1. Timeline with empty plans shows emptyPlansText (not broken trial timeline)
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => Paywall.start(
+                  ctx,
+                  placement: 'tl_empty',
+                  template: PaywallTemplate.timeline,
+                  plans: const [],
+                  links: const PaywallLinks(),
+                  onPurchase: (_) async => const PaywallPurchaseResult.success(),
+                ),
+                child: const Text('OpenTL'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('OpenTL'));
+        await tester.pumpAndSettle();
+        expect(find.text('No plans available right now.'), findsOneWidget);
+        expect(find.text('Today: Instant Full Access'), findsNothing);
+        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.pumpAndSettle();
+
+        // 2. Consumable grid at 320px width renders without overflow
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => Paywall.show(
+                  ctx,
+                  placement: 'cons_320',
+                  template: PaywallTemplate.consumable,
+                  plans: [
+                    const PaywallPlan(
+                      id: 'p1',
+                      billingType: PlanBillingType.consumable,
+                      title: '100 Credits',
+                      description: 'Starter pack',
+                      localizedPrice: '\$1.99',
+                      badgeText: 'HOT',
+                    ),
+                    const PaywallPlan(
+                      id: 'p2',
+                      billingType: PlanBillingType.consumable,
+                      title: '500 Credits',
+                      description: 'Best value',
+                      localizedPrice: '\$6.99',
+                      badgeText: 'BEST',
+                    ),
+                  ],
+                  links: const PaywallLinks(),
+                  onPurchase: (_) async => const PaywallPurchaseResult.success(),
+                ),
+                child: const Text('OpenCons'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('OpenCons'));
+        await tester.pumpAndSettle();
+        expect(find.text('100 Credits'), findsOneWidget);
+        expect(find.text('500 Credits'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.pumpAndSettle();
+
+        // 3. SinglePurchase with full-width heroBuilder and custom ctaText still displays price
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => Paywall.show(
+                  ctx,
+                  placement: 'single_hero',
+                  template: PaywallTemplate.singlePurchase,
+                  plans: [
+                    const PaywallPlan(
+                      id: 'exp',
+                      billingType: PlanBillingType.consumable,
+                      title: 'HD Export',
+                      localizedPrice: '\$2.99',
+                      ctaText: 'Unlock Export',
+                    ),
+                  ],
+                  heroBuilder: (_) => const SizedBox(
+                    width: double.infinity,
+                    height: 40,
+                    child: ColoredBox(color: Colors.blue),
+                  ),
+                  links: const PaywallLinks(),
+                  onPurchase: (_) async => const PaywallPurchaseResult.success(),
+                ),
+                child: const Text('OpenSingle'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('OpenSingle'));
+        await tester.pumpAndSettle();
+        expect(find.text('\$2.99'), findsOneWidget);
+        expect(find.text('Unlock Export'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

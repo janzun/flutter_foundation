@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`pay_base@1.3.0`
+- **最新 Tag**：`pay_base@1.3.1`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（纯抽象契约，禁 App 直连）
 
 ## 📦 接入方式 (Installation)
@@ -21,7 +21,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_pay_base
-      ref: pay_base@1.3.0
+      ref: pay_base@1.3.1
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -83,9 +83,9 @@ class ProductInfo {
   final ProductType type;             // 商品类型 (订阅/消耗品/非消耗品)
   final BillingCycle billingCycle;    // 计费周期 (一次性/月/年/终身)
   final String storeProductId;        // 商店后台 Product ID (如 'com.app.vip.yearly')
-  final String? localizedPrice;       // 商店格式化本地化价格串 (如 '$9.99', '¥68.00')
-  final double? price;                // 商店本地货币实际价格 (由商店 SDK 实时填充)
-  final String? currency;             // 商店本地货币代码 (如 'USD', 'CNY')
+  final String localizedPrice;        // 商店格式化本地化价格串 (如 '$9.99', '¥68.00'，默认 '')
+  final double price;                 // 商店本地货币实际价格 (由商店 SDK 实时填充，默认 0.0)
+  final String currency;              // 商店本地货币代码 (如 'USD', 'CNY'，默认 '')
   final Map<String, dynamic> storeParams; // 商店特定扩展参数
 }
 ```
@@ -98,8 +98,8 @@ enum PayStatus { success, cancelled, pending, failed }
 class PayResult {
   final PayStatus status;             // 支付状态
   final String? channelTransactionId; // 渠道交易流水号
-  final String? errorCode;            // 失败错误代码
-  final String? errorMessage;         // 失败错误描述
+  final String? productCode;          // 购买的商品唯一编码
+  final String? errorMessage;         // 失败或等待确认描述
 
   bool get isSuccess => status == PayStatus.success;
   bool get isCancelled => status == PayStatus.cancelled;

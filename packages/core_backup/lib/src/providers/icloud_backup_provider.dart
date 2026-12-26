@@ -12,9 +12,13 @@ import '../models/backup_state.dart';
 
 /// iOS / macOS private iCloud container adapter using `icloud_storage`.
 class ICloudBackupProvider implements BackupCloudProvider {
-  ICloudBackupProvider({required this.containerId});
+  ICloudBackupProvider({
+    required this.containerId,
+    this.transferTimeout = const Duration(minutes: 3),
+  });
 
   final String containerId;
+  final Duration transferTimeout;
 
   static const String _manifestRelativePath = 'backups/manifest.json';
   static const String _archiveRelativePath = 'backups/latest_backup.zip';
@@ -68,9 +72,19 @@ class ICloudBackupProvider implements BackupCloudProvider {
         destinationPath: localManifest.path,
       );
       if (!localManifest.existsSync()) return null;
-      final decoded = jsonDecode(await localManifest.readAsString());
-      if (decoded is! Map<String, dynamic>) return null;
-      return BackupManifest.fromJson(decoded);
+      try {
+        final decoded = jsonDecode(await localManifest.readAsString());
+        if (decoded is! Map<String, dynamic>) {
+          throw const FormatException('iCloud manifest is not a JSON object');
+        }
+        return BackupManifest.fromJson(decoded);
+      } catch (e) {
+        throw BackupException(
+          BackupErrorCode.corruptArchive,
+          'Invalid iCloud manifest.json: $e',
+          cause: e,
+        );
+      }
     } on PlatformException catch (e) {
       if (e.code == PlatformExceptionCode.fileNotFound) return null;
       throw BackupException(
@@ -134,6 +148,16 @@ class ICloudBackupProvider implements BackupCloudProvider {
     required File targetFile,
     void Function(double progress)? onProgress,
   }) async {
+    // 前置检查远端归档是否存在，避免 icloud_storage 对不存在文件映射为 E_NAT 或无限挂起
+    final files = await _safeGather();
+    final hasArchive = files.any((f) => f.relativePath == _archiveRelativePath);
+    if (!hasArchive) {
+      throw const BackupException(
+        BackupErrorCode.remoteNotFound,
+        'No backup archive found in iCloud.',
+      );
+    }
+
     if (!targetFile.parent.existsSync()) {
       await targetFile.parent.create(recursive: true);
     }
@@ -182,26 +206,32 @@ class ICloudBackupProvider implements BackupCloudProvider {
     final completer = Completer<void>();
     StreamSubscription<double>? sub;
 
-    await ICloudStorage.upload(
-      containerId: containerId,
-      filePath: filePath,
-      destinationRelativePath: destinationRelativePath,
-      onProgress: (stream) {
-        sub = stream.listen(
-          (pct) => onProgress?.call((pct / 100.0).clamp(0.0, 1.0)),
-          onError: (Object err, StackTrace st) {
-            if (!completer.isCompleted) completer.completeError(err, st);
-          },
-          onDone: () {
-            if (!completer.isCompleted) completer.complete();
-          },
-          cancelOnError: true,
-        );
-      },
-    );
-
     try {
-      await completer.future;
+      await ICloudStorage.upload(
+        containerId: containerId,
+        filePath: filePath,
+        destinationRelativePath: destinationRelativePath,
+        onProgress: (stream) {
+          sub = stream.listen(
+            (pct) => onProgress?.call((pct / 100.0).clamp(0.0, 1.0)),
+            onError: (Object err, StackTrace st) {
+              if (!completer.isCompleted) completer.completeError(err, st);
+            },
+            onDone: () {
+              if (!completer.isCompleted) completer.complete();
+            },
+            cancelOnError: true,
+          );
+        },
+      );
+
+      await completer.future.timeout(
+        transferTimeout,
+        onTimeout: () => throw const BackupException(
+          BackupErrorCode.providerError,
+          'iCloud upload timed out waiting for transfer completion.',
+        ),
+      );
     } finally {
       await sub?.cancel();
     }
@@ -215,26 +245,32 @@ class ICloudBackupProvider implements BackupCloudProvider {
     final completer = Completer<void>();
     StreamSubscription<double>? sub;
 
-    await ICloudStorage.download(
-      containerId: containerId,
-      relativePath: relativePath,
-      destinationFilePath: destinationPath,
-      onProgress: (stream) {
-        sub = stream.listen(
-          (pct) => onProgress?.call((pct / 100.0).clamp(0.0, 1.0)),
-          onError: (Object err, StackTrace st) {
-            if (!completer.isCompleted) completer.completeError(err, st);
-          },
-          onDone: () {
-            if (!completer.isCompleted) completer.complete();
-          },
-          cancelOnError: true,
-        );
-      },
-    );
-
     try {
-      await completer.future;
+      await ICloudStorage.download(
+        containerId: containerId,
+        relativePath: relativePath,
+        destinationFilePath: destinationPath,
+        onProgress: (stream) {
+          sub = stream.listen(
+            (pct) => onProgress?.call((pct / 100.0).clamp(0.0, 1.0)),
+            onError: (Object err, StackTrace st) {
+              if (!completer.isCompleted) completer.completeError(err, st);
+            },
+            onDone: () {
+              if (!completer.isCompleted) completer.complete();
+            },
+            cancelOnError: true,
+          );
+        },
+      );
+
+      await completer.future.timeout(
+        transferTimeout,
+        onTimeout: () => throw const BackupException(
+          BackupErrorCode.providerError,
+          'iCloud download timed out waiting for transfer completion.',
+        ),
+      );
     } finally {
       await sub?.cancel();
     }

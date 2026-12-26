@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`database@2.0.0`
+- **最新 Tag**：`database@2.0.1`
 - **支持平台**：`iOS / Android / macOS / Windows`（⚠️ **不支持 Web**，Web 端请用 OPFS / IndexedDB）
 
 ## 📦 接入方式 (Installation)
@@ -15,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_database
-      ref: database@2.0.0
+      ref: database@2.0.1
 
 dev_dependencies:
   build_runner: ^2.4.11
@@ -34,7 +34,7 @@ dev_dependencies:
 final dir = await PathUtil.appDocumentsDirectory;
 await IsarDatabase.instance.init(directory: dir.path, schemas: [ItemSchema]);
 // 2. 业务 DAO 继承 BaseIsarDao<T>，自动具备事务与响应式流
-class ItemDao extends BaseIsarDao<Item> { ItemDao() : super(IsarDatabase.instance.isar); }
+class ItemDao extends BaseIsarDao<Item> { const ItemDao(); }
 ```
 
 ---
@@ -134,12 +134,16 @@ class IsarSnapshotUtil {
     Isar? isar,
   });
 
-  /// 从外部快照文件还原数据库 (带 .rollback_tmp 自动回滚防毁库机制)
+  /// 从外部快照文件还原数据库 (带暂存拷贝、多 Isolate 校验与 .rollback_tmp 自动回滚防毁库机制)
   static Future<Isar> restoreFromSnapshot({
     required File sourceSnapshotFile,
     required String directory,
     required List<CollectionSchema<dynamic>> schemas,
     String dbName = Isar.defaultName,
+    int? maxSizeMiB,
+    bool? relaxedDurability,
+    bool? inspector,
+    CompactCondition? compactOnLaunch,
   });
 }
 ```

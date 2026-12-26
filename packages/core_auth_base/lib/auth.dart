@@ -43,6 +43,7 @@ class Auth {
     required String appId,
     bool debug = kDebugMode,
   }) {
+    _instance?.dispose();
     _instance = DefaultAuthService(
       client: client,
       appId: appId,
@@ -52,7 +53,16 @@ class Auth {
 
   /// 供渠道包（如 core_auth_apple / core_auth_google）内部注入自定义服务实例
   static void registerService(BaseAuthService service) {
+    if (!identical(_instance, service)) {
+      _instance?.dispose();
+    }
     _instance = service;
+  }
+
+  /// 释放当前全局认证服务实例与底层状态监听
+  static void dispose() {
+    _instance?.dispose();
+    _instance = null;
   }
 
   /// 是否已初始化

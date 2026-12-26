@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`arch@1.5.2`
+- **最新 Tag**：`arch@1.5.3`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`
   - ⚠️ **局部平台限制**：`FileUtil`、`PathUtil`、`FileDownloader` 依赖 `dart:io`，**仅支持 Native 端，Web 端严禁调用**；`BaseViewModel`、`Result`、`DioClient`、`SpUtil`、`ToastUtil`、`AdaptiveScaffold` 等支持全平台。
 
@@ -16,7 +16,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.5.2
+      ref: arch@1.5.3
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -91,6 +91,7 @@ abstract class BaseUiEvent { const BaseUiEvent(); }
 abstract class BaseViewModel<S extends BaseUiState, E extends BaseUiEvent> extends ChangeNotifier {
   BaseViewModel(S initialState);
   S get uiState;
+  bool get isDisposed;
   void listenEvent(void Function(E event) onEvent);
   void updateUiState(S Function(S state) transform); // 原子函数式更新并通知 UI
   void sendUiEvent(E event);                         // 下发单次副作用事件 (Toast/跳转)
@@ -105,6 +106,8 @@ class Result<T> {
   T? get valueOrNull;
   AppException? get errorOrNull;
   R fold<R>(R Function(T value) onOk, R Function(AppException error) onErr);
+  R when<R>({required R Function(T value) ok, required R Function(AppException error) err});
+  Result<R> map<R>(R Function(T value) transform);
 }
 
 /// 统一业务与网络异常包装
@@ -143,7 +146,7 @@ class FileUtil {
   /// 磁盘流式打 Zip 包 (支持多目录与相对路径映射)
   static Future<File> zipFiles({required List<File> files, required String targetZipPath, Map<String, String>? pathInZipMap});
   static Future<File> zipDirectory({required Directory sourceDir, required String targetZipPath});
-  static Future<Directory> unzipFile({required File zipFile, required String targetDirPath});
+  static Future<Directory> unzipFile({required File zipFile, required String targetDirPath, int maxTotalBytes = 512 * 1024 * 1024, int maxFileCount = 10000});
 }
 
 /// 轻量级键值存储工具 (支持全量导出/导入闭环)
@@ -233,7 +236,7 @@ class NetworkConnectivity {
   static ValueListenable<bool> get isOnlineNotifier;
   static Future<void> initialize();
   static Future<bool> get isConnected;
-  static Future<List<ConnectivityResult>> get connectivityTypes;
+  static Future<List<ConnectivityResult>> get currentStatus;
   static Stream<bool> get onConnectivityChanged;
   static Future<void> dispose();
 }
@@ -347,7 +350,7 @@ class ContentMaxWidth extends StatelessWidget { const ContentMaxWidth({super.key
 enum DialogPosition { center, bottom, top, right, left }
 class DialogUtil {
   static Future<T?> show<T>({BuildContext? context, required WidgetBuilder builder, DialogPosition position = DialogPosition.center, bool barrierDismissible = true, Color barrierColor, Duration duration});
-  static Future<bool> confirm({BuildContext? context, required String title, required String content, String confirmText, String cancelText});
+  static Future<bool> confirm({BuildContext? context, required String title, required String content, String confirmText, String cancelText, bool isDestructive = false});
 }
 
 /// 无头四态结构分发容器 (UI 应由宿主 App 通过 loadingBuilder/emptyBuilder/errorBuilder 注入)
@@ -369,7 +372,7 @@ class AppTransitions {
 }
 class BouncingTap extends StatefulWidget { const BouncingTap({super.key, required Widget child, required VoidCallback? onTap, double scaleLowerLimit = 0.96, Duration duration = const Duration(milliseconds: 100), bool enableFeedback = true}); }
 class DebounceTap extends StatefulWidget { const DebounceTap({super.key, required Widget child, required VoidCallback? onTap, Duration duration = const Duration(milliseconds: 500)}); }
-class DebounceButton extends StatelessWidget { const DebounceButton({super.key, required Widget child, required VoidCallback? onPressed, Duration debounceDuration = const Duration(milliseconds: 500), ButtonStyle? style}); }
+class DebounceButton extends StatefulWidget { const DebounceButton({super.key, required Widget child, required VoidCallback? onPressed, Duration debounceDuration = const Duration(milliseconds: 500), ButtonStyle? style, bool enableFeedback = true}); }
 class HideKeyboardTap extends StatelessWidget { const HideKeyboardTap({super.key, required Widget child}); }
 class AppScrollBehavior extends MaterialScrollBehavior { const AppScrollBehavior(); }
 ```

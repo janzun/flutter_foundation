@@ -49,7 +49,10 @@ class PickedFile {
         _streamLoader = streamLoader;
 
   /// 当前是否运行在 Web 平台。
-  bool get isWeb => kIsWeb || path == null;
+  bool get isWeb => kIsWeb;
+
+  /// 是否具备本地物理文件路径（Android SAF / Web / 内存文件为 false）。
+  bool get hasLocalPath => path != null && path!.isNotEmpty;
 
   /// 人类可读格式的大小字符串（如 "1.2 MB", "450 KB", "32 B"）。
   String get readableSize {
@@ -88,24 +91,43 @@ class PickedFile {
       return ioOpenFileRead(path!, start, end);
     }
     if (_memoryBytes != null) {
-      final sub = (start != null || end != null)
-          ? _memoryBytes.sublist(start ?? 0, end ?? _memoryBytes.length)
-          : _memoryBytes;
-      return Stream.value(sub);
+      return _sliceMemoryBytes(_memoryBytes, start, end);
+    }
+    if (_bytesLoader != null) {
+      return Stream.fromFuture(_bytesLoader()).asyncExpand(
+        (bytes) => _sliceMemoryBytes(bytes, start, end),
+      );
     }
     throw StateError('Cannot open stream: no stream source available for $name');
   }
 
+  static Stream<Uint8List> _sliceMemoryBytes(
+    Uint8List bytes,
+    int? start,
+    int? end,
+  ) {
+    final len = bytes.length;
+    final clampedStart = (start ?? 0).clamp(0, len);
+    final clampedEnd = (end ?? len).clamp(0, len);
+    if (clampedStart >= clampedEnd) {
+      return const Stream<Uint8List>.empty();
+    }
+    if (clampedStart == 0 && clampedEnd == len) {
+      return Stream.value(bytes);
+    }
+    return Stream.value(bytes.sublist(clampedStart, clampedEnd));
+  }
+
   /// 将选取的外部文件拷贝到应用沙盒指定目标路径。
   ///
-  /// - 原生端：执行底层原子文件复制。
+  /// - 原生端：执行同目录临时文件 + 原子重命名安全拷贝（无本地路径时采用流式分块写入防 OOM）。
   /// - Web 端：不支持写本地路径，将抛出 [UnsupportedError]。
   /// 返回保存后的沙盒绝对路径。
   Future<String> copyToPath(String targetFilePath) {
     return ioCopyOrWriteToPath(
       targetFilePath: targetFilePath,
       sourcePath: path,
-      readBytesFallback: readBytes,
+      streamFallback: openRead,
     );
   }
 

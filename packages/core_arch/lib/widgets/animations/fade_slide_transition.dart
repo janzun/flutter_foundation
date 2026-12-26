@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 /// 滑动进入方向
@@ -51,8 +52,10 @@ class FadeSlideTransition extends StatefulWidget {
 class _FadeSlideTransitionState extends State<FadeSlideTransition>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  late final CurvedAnimation _curvedAnimation;
   late final Animation<double> _fadeAnimation;
   late final Animation<Offset> _slideAnimation;
+  Timer? _delayTimer;
 
   @override
   void initState() {
@@ -62,12 +65,12 @@ class _FadeSlideTransitionState extends State<FadeSlideTransition>
       duration: widget.duration,
     );
 
-    final curved = CurvedAnimation(
+    _curvedAnimation = CurvedAnimation(
       parent: _controller,
       curve: widget.curve,
     );
 
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(curved);
+    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(_curvedAnimation);
 
     final beginOffset = switch (widget.direction) {
       SlideDirection.bottomToTop => Offset(0.0, widget.offsetDistance),
@@ -79,12 +82,12 @@ class _FadeSlideTransitionState extends State<FadeSlideTransition>
     _slideAnimation = Tween<Offset>(
       begin: beginOffset,
       end: Offset.zero,
-    ).animate(curved);
+    ).animate(_curvedAnimation);
 
     if (widget.delay == Duration.zero) {
       _controller.forward();
     } else {
-      Future.delayed(widget.delay, () {
+      _delayTimer = Timer(widget.delay, () {
         if (mounted) {
           _controller.forward();
         }
@@ -94,6 +97,8 @@ class _FadeSlideTransitionState extends State<FadeSlideTransition>
 
   @override
   void dispose() {
+    _delayTimer?.cancel();
+    _curvedAnimation.dispose();
     _controller.dispose();
     super.dispose();
   }

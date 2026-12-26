@@ -13,8 +13,10 @@ class ConsumablePaywallView extends StatelessWidget {
   final PaywallLinks links;
   final String? currentBalanceText;
   final WidgetBuilder? heroBuilder;
+  final bool isFullScreen;
   final VoidCallback onClose;
   final VoidCallback onPurchase;
+  final VoidCallback? onRestore;
 
   const ConsumablePaywallView({
     super.key,
@@ -23,8 +25,10 @@ class ConsumablePaywallView extends StatelessWidget {
     required this.links,
     this.currentBalanceText,
     this.heroBuilder,
+    this.isFullScreen = false,
     required this.onClose,
     required this.onPurchase,
+    this.onRestore,
   });
 
   @override
@@ -35,8 +39,8 @@ class ConsumablePaywallView extends StatelessWidget {
     final selected = controller.selectedPlan;
 
     return SafeArea(
-      top: false,
-      child: Padding(
+      top: isFullScreen,
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -44,7 +48,7 @@ class ConsumablePaywallView extends StatelessWidget {
           children: [
             Row(
               children: [
-                const SizedBox(width: 40),
+                const SizedBox(width: 44),
                 Expanded(
                   child: Text(
                     controller.strings.title,
@@ -58,6 +62,7 @@ class ConsumablePaywallView extends StatelessWidget {
                 ),
                 IconButton(
                   onPressed: controller.isBusy ? null : onClose,
+                  tooltip: 'Close',
                   icon: Icon(Icons.close_rounded, color: secondaryColor),
                 ),
               ],
@@ -91,119 +96,29 @@ class ConsumablePaywallView extends StatelessWidget {
               heroBuilder!(context),
             ],
             const SizedBox(height: 16),
-            Flexible(
-              child: controller.isLoadingPlans
-                  ? PaywallPlansSkeleton(theme: theme)
-                  : GridView.builder(
-                shrinkWrap: true,
-                itemCount: controller.plans.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.38,
+            if (controller.isLoadingPlans)
+              PaywallPlansSkeleton(theme: theme)
+            else if (controller.plans.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Text(
+                  controller.strings.emptyPlansText,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: secondaryColor),
                 ),
-                itemBuilder: (context, index) {
-                  final plan = controller.plans[index];
-                  final isSelected = selected?.id == plan.id;
-                  return GestureDetector(
-                    onTap: () => controller.selectPlan(plan),
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? theme.resolveSelectedCard(context)
-                                : theme.resolveCard(context),
-                            borderRadius:
-                                BorderRadius.circular(theme.cardRadius),
-                            border: Border.all(
-                              color: isSelected
-                                  ? primary
-                                  : secondaryColor.withValues(alpha: 0.2),
-                              width: isSelected ? 2 : 1,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                plan.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: textColor,
-                                ),
-                              ),
-                              if (plan.description != null) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  plan.description!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 6),
-                              Text(
-                                plan.localizedPrice,
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
-                                  color: textColor,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (plan.badgeText != null)
-                          Positioned(
-                            top: -8,
-                            right: 10,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: theme.resolveBadge(context),
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Text(
-                                plan.badgeText!,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: theme.resolveBadgeText(context),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
+              )
+            else
+              _buildResponsiveGrid(context, primary, textColor, secondaryColor, selected),
             const SizedBox(height: 16),
             PaywallErrorBanner(
               message: controller.errorMessage,
               isRestore: controller.isRestoreError,
+              isLoadError: controller.isLoadError,
             ),
             PaywallCtaButton(
               label: controller.resolvedCtaText,
               isLoading: controller.isPurchasing,
-              enabled: selected != null,
+              enabled: selected != null && !controller.isRestoring,
               theme: theme,
               onPressed: onPurchase,
             ),
@@ -213,10 +128,170 @@ class ConsumablePaywallView extends StatelessWidget {
               strings: controller.strings,
               links: links,
               theme: theme,
-              showRestore: false,
+              showRestore: controller.shouldShowRestore && onRestore != null,
+              isRestoring: controller.isRestoring,
+              onRestore: onRestore,
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildResponsiveGrid(
+    BuildContext context,
+    Color primary,
+    Color textColor,
+    Color secondaryColor,
+    PaywallPlan? selected,
+  ) {
+    final rows = <Widget>[];
+    for (int i = 0; i < controller.plans.length; i += 2) {
+      final left = controller.plans[i];
+      final right =
+          (i + 1 < controller.plans.length) ? controller.plans[i + 1] : null;
+      if (i > 0) rows.add(const SizedBox(height: 12));
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _buildPlanTile(
+                  context,
+                  plan: left,
+                  isSelected: selected?.id == left.id,
+                  primary: primary,
+                  textColor: textColor,
+                  secondaryColor: secondaryColor,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: right != null
+                    ? _buildPlanTile(
+                        context,
+                        plan: right,
+                        isSelected: selected?.id == right.id,
+                        primary: primary,
+                        textColor: textColor,
+                        secondaryColor: secondaryColor,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: rows,
+      ),
+    );
+  }
+
+  Widget _buildPlanTile(
+    BuildContext context, {
+    required PaywallPlan plan,
+    required bool isSelected,
+    required Color primary,
+    required Color textColor,
+    required Color secondaryColor,
+  }) {
+    return GestureDetector(
+      onTap: () => controller.selectPlan(plan),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? theme.resolveSelectedCard(context)
+                  : theme.resolveCard(context),
+              borderRadius: BorderRadius.circular(theme.cardRadius),
+              border: Border.all(
+                color:
+                    isSelected ? primary : secondaryColor.withValues(alpha: 0.2),
+                width: isSelected ? 2 : 1,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  plan.title,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: textColor,
+                  ),
+                ),
+                if (plan.description != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    plan.description!,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    plan.localizedPrice,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (plan.badgeText != null && plan.badgeText!.isNotEmpty)
+            Positioned(
+              top: -9,
+              right: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.resolveBadge(context),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  plan.badgeText!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: theme.resolveBadgeText(context),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

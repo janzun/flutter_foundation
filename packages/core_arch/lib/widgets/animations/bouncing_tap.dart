@@ -37,7 +37,8 @@ class BouncingTap extends StatefulWidget {
 class _BouncingTapState extends State<BouncingTap>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final Animation<double> _scaleAnimation;
+  late CurvedAnimation _curvedAnimation;
+  late Animation<double> _scaleAnimation;
 
   @override
   void initState() {
@@ -45,19 +46,40 @@ class _BouncingTapState extends State<BouncingTap>
     _controller = AnimationController(
       vsync: this,
       duration: widget.duration,
-      lowerBound: widget.scaleLowerLimit,
-      upperBound: 1.0,
       value: 1.0,
     );
 
-    _scaleAnimation = CurvedAnimation(
+    _curvedAnimation = CurvedAnimation(
       parent: _controller,
       curve: Curves.easeInOut,
     );
+
+    _scaleAnimation = Tween<double>(
+      begin: widget.scaleLowerLimit,
+      end: 1.0,
+    ).animate(_curvedAnimation);
+  }
+
+  @override
+  void didUpdateWidget(covariant BouncingTap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.duration != widget.duration) {
+      _controller.duration = widget.duration;
+    }
+    if (oldWidget.scaleLowerLimit != widget.scaleLowerLimit) {
+      _scaleAnimation = Tween<double>(
+        begin: widget.scaleLowerLimit,
+        end: 1.0,
+      ).animate(_curvedAnimation);
+    }
+    if (widget.onTap == null && _controller.value < 1.0) {
+      _controller.forward();
+    }
   }
 
   @override
   void dispose() {
+    _curvedAnimation.dispose();
     _controller.dispose();
     super.dispose();
   }

@@ -34,6 +34,7 @@ class PaywallController extends ChangeNotifier {
   bool _disposed = false;
   String? _errorMessage;
   bool _isRestoreError = false;
+  bool _isLoadError = false;
   bool _retentionShown = false;
 
   PaywallController({
@@ -55,11 +56,14 @@ class PaywallController extends ChangeNotifier {
       plans.then((loaded) {
         if (_disposed) return;
         _isLoadingPlans = false;
+        _isLoadError = false;
         _applyPlans(loaded, initialSelectedPlanId: initialSelectedPlanId);
         notifyListeners();
       }).catchError((Object error) {
         if (_disposed) return;
         _isLoadingPlans = false;
+        _isLoadError = true;
+        _isRestoreError = false;
         _errorMessage = error.toString();
         notifyListeners();
       });
@@ -91,10 +95,19 @@ class PaywallController extends ChangeNotifier {
   bool get isBusy => _isPurchasing || _isRestoring;
   String? get errorMessage => _errorMessage;
   bool get isRestoreError => _isRestoreError;
+  bool get isLoadError => _isLoadError;
   bool get hasRetentionShown => _retentionShown;
+  bool get isDisposed => _disposed;
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     super.dispose();
   }
@@ -102,13 +115,15 @@ class PaywallController extends ChangeNotifier {
   /// 是否应当显示恢复购买按钮（页面级能力：只要提供了 onRestore 即展示，与当前选中 SKU 无关）
   bool get shouldShowRestore => onRestore != null;
 
-  /// 是否允许在关闭时触发挽留弹窗（每个生命周期最多 1 次）
+  /// 是否允许在关闭时触发挽留弹窗（每个生命周期最多 1 次，且必须存在可购买方案）
   bool get canTriggerRetention =>
-      !_retentionShown && retentionConfig != null && !isBusy;
+      !_retentionShown &&
+      retentionConfig != null &&
+      !isBusy &&
+      (retentionConfig!.offerPlan != null || _selectedPlan != null);
 
-  /// 根据当前选中 SKU 自动推导 CTA 按钮文案
-  String get resolvedCtaText {
-    final plan = _selectedPlan;
+  /// 根据指定 [plan] 自动推导 CTA 按钮文案
+  String ctaTextForPlan(PaywallPlan? plan) {
     if (plan == null) return strings.subscribeCtaPrefix;
     if (plan.ctaText != null && plan.ctaText!.isNotEmpty) {
       return plan.ctaText!;
@@ -129,9 +144,11 @@ class PaywallController extends ChangeNotifier {
     }
   }
 
-  /// 根据当前选中 SKU 自动推导底部合规免责声明
-  String get resolvedLegalDisclaimer {
-    final plan = _selectedPlan;
+  /// 根据当前选中 SKU 自动推导 CTA 按钮文案
+  String get resolvedCtaText => ctaTextForPlan(_selectedPlan);
+
+  /// 根据指定 [plan] 自动推导合规免责声明
+  String disclaimerForPlan(PaywallPlan? plan) {
     if (plan == null) return strings.autoRenewDisclaimer;
     switch (plan.billingType) {
       case PlanBillingType.autoRenewable:
@@ -154,45 +171,61 @@ class PaywallController extends ChangeNotifier {
     }
   }
 
+  /// 根据当前选中 SKU 自动推导底部合规免责声明
+  String get resolvedLegalDisclaimer => disclaimerForPlan(_selectedPlan);
+
   void notifyShown() {
+    if (_disposed) return;
     _emit(PaywallEventType.paywallShown, planId: _selectedPlan?.id);
   }
 
   void selectPlan(PaywallPlan plan) {
-    if (isBusy || _selectedPlan?.id == plan.id) return;
+    if (_disposed || isBusy || _selectedPlan?.id == plan.id) return;
     _selectedPlan = plan;
     _errorMessage = null;
+    _isLoadError = false;
     notifyListeners();
     _emit(PaywallEventType.planSelected, planId: plan.id);
   }
 
   void clearError() {
-    if (_errorMessage == null && !_isRestoreError) return;
+    if (_disposed) return;
+    if (_errorMessage == null && !_isRestoreError && !_isLoadError) return;
     _errorMessage = null;
     _isRestoreError = false;
+    _isLoadError = false;
     notifyListeners();
   }
 
   /// 执行购买（支持指定替代方案，如挽留弹窗里的优惠 SKU）
   Future<PaywallResult?> purchase({PaywallPlan? overridePlan}) async {
     final plan = overridePlan ?? _selectedPlan;
-    if (plan == null || isBusy) return null;
+    if (_disposed || plan == null || isBusy) return null;
 
     _errorMessage = null;
     _isRestoreError = false;
+    _isLoadError = false;
     _isPurchasing = true;
     notifyListeners();
-    _emit(PaywallEventType.purchaseClicked, planId: plan.id);
 
     try {
+      _emit(PaywallEventType.purchaseClicked, planId: plan.id);
+
       if (onBeforePurchase != null) {
         final shouldContinue = await onBeforePurchase!(plan);
-        if (!shouldContinue) {
+        if (_disposed || !shouldContinue) {
           return null;
         }
       }
 
+      if (_disposed) return null;
       final res = await onPurchase(plan);
+      if (_disposed) {
+        return res.success
+            ? PaywallResult(outcome: PaywallOutcome.purchased, plan: plan)
+            : null;
+      }
+
       if (res.success) {
         _emit(PaywallEventType.purchaseSucceeded, planId: plan.id);
         return PaywallResult(outcome: PaywallOutcome.purchased, plan: plan);
@@ -208,6 +241,7 @@ class PaywallController extends ChangeNotifier {
       }
       return null;
     } catch (e) {
+      if (_disposed) return null;
       _errorMessage = e.toString();
       _emit(
         PaywallEventType.purchaseFailed,
@@ -222,16 +256,24 @@ class PaywallController extends ChangeNotifier {
   }
 
   Future<PaywallResult?> restore() async {
-    if (onRestore == null || isBusy) return null;
+    if (_disposed || onRestore == null || isBusy) return null;
 
     _errorMessage = null;
     _isRestoreError = true;
+    _isLoadError = false;
     _isRestoring = true;
     notifyListeners();
-    _emit(PaywallEventType.restoreClicked);
 
     try {
+      _emit(PaywallEventType.restoreClicked);
+
       final res = await onRestore!();
+      if (_disposed) {
+        return res.success
+            ? const PaywallResult(outcome: PaywallOutcome.restored)
+            : null;
+      }
+
       if (res.success) {
         _emit(PaywallEventType.restoreSucceeded);
         return const PaywallResult(outcome: PaywallOutcome.restored);
@@ -245,6 +287,7 @@ class PaywallController extends ChangeNotifier {
       }
       return null;
     } catch (e) {
+      if (_disposed) return null;
       _errorMessage = e.toString();
       _emit(
         PaywallEventType.restoreFailed,
@@ -258,15 +301,18 @@ class PaywallController extends ChangeNotifier {
   }
 
   void markRetentionShown() {
+    if (_disposed) return;
     _retentionShown = true;
     _emit(PaywallEventType.retentionShown, planId: _selectedPlan?.id);
   }
 
   void notifyRetentionAccepted(PaywallPlan? offerPlan) {
+    if (_disposed) return;
     _emit(PaywallEventType.retentionAccepted, planId: offerPlan?.id);
   }
 
   void notifyDismissed() {
+    if (_disposed) return;
     _emit(PaywallEventType.paywallDismissed, planId: _selectedPlan?.id);
   }
 
@@ -275,14 +321,19 @@ class PaywallController extends ChangeNotifier {
     String? planId,
     String? errorMessage,
   }) {
-    onEvent?.call(
-      PaywallEvent(
-        type: type,
-        placement: placement,
-        template: template,
-        planId: planId,
-        errorMessage: errorMessage,
-      ),
-    );
+    if (_disposed || onEvent == null) return;
+    try {
+      onEvent!(
+        PaywallEvent(
+          type: type,
+          placement: placement,
+          template: template,
+          planId: planId,
+          errorMessage: errorMessage,
+        ),
+      );
+    } catch (e) {
+      debugPrint('PaywallController onEvent error (isolated): $e');
+    }
   }
 }

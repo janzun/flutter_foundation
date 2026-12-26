@@ -26,6 +26,13 @@ class Auth {
         ),
       );
 
+  /// 供外部注入自定义认证服务实例
+  static void registerService(base.BaseAuthService service) =>
+      base.Auth.registerService(service);
+
+  /// 释放全局认证服务与底层状态监听
+  static void dispose() => base.Auth.dispose();
+
   static bool get isInitialized => base.Auth.isInitialized;
   static base.UserData? get currentUser => base.Auth.currentUser;
   static Stream<base.UserData?> get userDataStream => base.Auth.userDataStream;
@@ -49,11 +56,7 @@ class Auth {
   static Future<base.AuthResult<base.UserData>> refreshProfile() =>
       base.Auth.refreshProfile();
   static Future<base.AuthResult<base.UserData>> refreshProfileWithRetry({
-    List<Duration> delays = const [
-      Duration(milliseconds: 800),
-      Duration(milliseconds: 1500),
-      Duration(milliseconds: 2500),
-    ],
+    List<Duration>? delays,
   }) =>
       base.Auth.refreshProfileWithRetry(delays: delays);
   static Future<void> signOut() => base.Auth.signOut();

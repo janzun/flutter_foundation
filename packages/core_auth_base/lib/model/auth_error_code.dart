@@ -23,6 +23,9 @@ class AuthErrorCode {
   /// 第三方 OAuth 登录跳转中（如 Web 端已发起页面重定向，等待回调完成）
   static const int oauthPending = 20006;
 
+  /// 用户主动取消第三方授权登录（Apple / Google）
+  static const int oauthCanceled = 20007;
+
   /// 服务端或系统内部异常
   static const int internalError = 10500;
 }

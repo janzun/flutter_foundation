@@ -107,8 +107,8 @@ class SpUtil {
       if (excludeKeys != null && excludeKeys.contains(key)) continue;
       final val = _instance.get(key);
       if (val != null) {
-        if (val is List<String>) {
-          result[key] = List<String>.from(val);
+        if (val is List) {
+          result[key] = val.map((e) => e.toString()).toList();
         } else {
           result[key] = val;
         }

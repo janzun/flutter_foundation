@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../engine/camera_controller.dart';
 import '../model/camera_types.dart';
@@ -76,7 +76,9 @@ class CoreCameraPreview extends StatelessWidget {
   Widget _buildOrientedTexture(CameraValue value) {
     Widget texture = Texture(textureId: value.textureId);
 
-    if (Platform.isAndroid && !value.handlesCropAndRotation) {
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        !value.handlesCropAndRotation) {
       final bool isFront = value.description.lensDirection == CameraLensDirection.front;
       if (isFront) {
         texture = Transform.scale(scaleY: -1.0, child: texture);

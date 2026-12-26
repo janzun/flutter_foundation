@@ -21,6 +21,11 @@ class PaddleWebAdapter implements WebPayAdapter {
   Future<void> initialize(WebPayConfig config) async {
     _bridgeName = config.jsBridgeName;
     final paddleConfig = config.paddle ?? const PaddleWebConfig();
+    final token = paddleConfig.clientToken;
+    if (token == null || token.isEmpty) {
+      _initialized = false;
+      return;
+    }
     await _bridge.initPaddle(bridgeName: _bridgeName, config: paddleConfig);
     _initialized = true;
   }

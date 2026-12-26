@@ -72,13 +72,38 @@ void main() {
       expect(streamChunks.length, equals(1));
       expect(streamChunks.first, equals(rawData));
 
-      // Range read
+      // Range read & end > length clamping
       final partialChunks = await picked.openRead(2, 5).toList();
       expect(partialChunks.first, equals(Uint8List.fromList([3, 4, 5])));
+
+      final clampedChunks = await picked.openRead(6, 999).toList();
+      expect(clampedChunks.first, equals(Uint8List.fromList([7, 8])));
+
+      final emptyChunks = await picked.openRead(100, 200).toList();
+      expect(emptyChunks, isEmpty);
+
+      // Native platform with null path is NOT Web
+      expect(picked.isWeb, isFalse);
+      expect(picked.hasLocalPath, isFalse);
     });
 
-    test('copyToPath writes file correctly to destination', () async {
+    test('openRead falls back to bytesLoader when streamLoader/path/memoryBytes are absent',
+        () async {
+      final raw = Uint8List.fromList([9, 8, 7, 6]);
+      final picked = PickedFile(
+        name: 'lazy.bin',
+        size: raw.length,
+        extension: 'bin',
+        bytesLoader: () async => raw,
+      );
+
+      final chunks = await picked.openRead(1, 3).toList();
+      expect(chunks.single, equals(Uint8List.fromList([8, 7])));
+    });
+
+    test('copyToPath writes file atomically and preserves same-path file', () async {
       final tempDir = await Directory.systemTemp.createTemp('core_io_test_');
+      addTearDown(() => tempDir.delete(recursive: true));
       final targetPath = '${tempDir.path}/sub/test_copied.bin';
 
       final rawData = Uint8List.fromList([10, 20, 30, 40]);
@@ -96,7 +121,42 @@ void main() {
       expect(await savedFile.exists(), isTrue);
       expect(await savedFile.readAsBytes(), equals(rawData));
 
-      await tempDir.delete(recursive: true);
+      // Same-path copy must not truncate/destroy the file
+      final diskPicked = PickedFile(
+        name: 'test_copied.bin',
+        size: rawData.length,
+        extension: 'bin',
+        path: targetPath,
+      );
+      expect(diskPicked.hasLocalPath, isTrue);
+      await diskPicked.copyToPath(targetPath);
+      expect(await savedFile.readAsBytes(), equals(rawData));
+    });
+  });
+
+  group('SaveUtil & PickUtil Validation Tests', () {
+    test('extractFileName handles mixed Windows and POSIX separators', () {
+      expect(SaveUtil.extractFileName(r'C:\Users\Alex\Temp/report.pdf'), 'report.pdf');
+      expect(SaveUtil.extractFileName('/var/tmp/backup.bak/'), 'backup.bak');
+    });
+
+    test('sanitizeGalleryName strips extension and traversal chars', () {
+      expect(SaveUtil.sanitizeGalleryName('poster.png'), 'poster');
+      expect(SaveUtil.sanitizeGalleryName('../../evil:name?.jpg'), 'evil_name_');
+      expect(SaveUtil.sanitizeGalleryName(null), 'image');
+    });
+
+    test('sanitizeAlbumName strips path traversal and invalid chars', () {
+      expect(SaveUtil.sanitizeAlbumName('../My:Album'), '__My_Album');
+      expect(SaveUtil.sanitizeAlbumName('   '), isNull);
+    });
+
+    test('PickUtil rejects limit <= 0 upfront', () async {
+      final imgRes = await PickUtil.pickMultipleImages(limit: 0);
+      expect(imgRes.isFailure, isTrue);
+
+      final vidRes = await PickUtil.pickMultipleVideos(limit: 0);
+      expect(vidRes.isFailure, isTrue);
     });
   });
 }

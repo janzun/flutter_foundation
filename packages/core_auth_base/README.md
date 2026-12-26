@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`auth_base@1.3.0`
+- **最新 Tag**：`auth_base@1.3.1`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（纯 Dart + Supabase SDK，全平台可直接接入）
 
 ## 📦 接入方式 (Installation)
@@ -19,7 +19,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_auth_base
-      ref: auth_base@1.3.0
+      ref: auth_base@1.3.1
 ```
 
 ## 🎯 能力边界说明 (Capabilities)
@@ -61,6 +61,12 @@ class Auth {
   /// 供渠道包注入自定义服务实现 (如 AppleAuthService / GoogleAuthService)
   static void registerService(BaseAuthService service);
 
+  /// 释放全局认证实例与底层会话监听
+  static void dispose();
+
+  /// 是否已初始化
+  static bool get isInitialized;
+
   /// 获取当前已登录用户的内存档案快照 (未登录为 null)
   static UserData? get currentUser;
 
@@ -94,13 +100,9 @@ class Auth {
   /// 主动刷新当前用户业务档案与权益
   static Future<AuthResult<UserData>> refreshProfile();
 
-  /// 带退避重试的档案刷新 (用于支付或恢复购买后等待 Webhook 异步落库)
+  /// 带退避重试的档案刷新 (用于支付或恢复购买后等待 Webhook 异步落库，默认 1s -> 2s -> 4s -> 8s -> 15s 共 30s 窗口)
   static Future<AuthResult<UserData>> refreshProfileWithRetry({
-    List<Duration> delays = const [
-      Duration(milliseconds: 800),
-      Duration(milliseconds: 1500),
-      Duration(milliseconds: 2500),
-    ],
+    List<Duration>? delays,
   });
 
   /// 退出登录 (自动重置内部状态与广播)
@@ -143,25 +145,26 @@ class EntitlementInfo {
 
 ```dart
 class AuthResult<T> {
-  final bool isSuccess;
+  final int code;
+  final String message;
   final T? data;
-  final AuthErrorCode? code;
-  final String? message;
 
+  bool get isSuccess => code == AuthErrorCode.success;
   bool get isFailure => !isSuccess;
-  const AuthResult.success(T? data);
-  const AuthResult.failure(AuthErrorCode code, [String? message]);
+  factory AuthResult.success(T? data, {String message = 'ok'});
+  factory AuthResult.failure(int code, String message);
 }
 
-enum AuthErrorCode {
-  unauthorized,          // 未登录 / 会话过期
-  userNotFound,          // 用户不存在
-  otpInvalid,            // 验证码错误或已过期
-  oauthFailed,           // 第三方授权被取消或失败
-  oauthPending,          // 第三方 OAuth 登录跳转中（如 Web 端已发起页面重定向，等待回调完成）
-  riskBlocked,           // 命中风控限制
-  networkUnavailable,    // 网络异常
-  internalError,         // 内部服务异常
+class AuthErrorCode {
+  static const int success = 0;            // 成功
+  static const int unauthorized = 20001;   // 未登录 / 会话过期
+  static const int userBlocked = 20002;    // 账号已被封禁或注销
+  static const int appNotFound = 20003;    // 应用未注册或已停用
+  static const int otpInvalid = 20004;     // 验证码错误或已过期
+  static const int oauthFailed = 20005;    // 第三方账号授权或绑定失败
+  static const int oauthPending = 20006;   // 第三方 OAuth 登录跳转中（Web 重定向）
+  static const int oauthCanceled = 20007;  // 用户主动取消第三方授权登录
+  static const int internalError = 10500;  // 服务端或系统内部异常
 }
 ```
 

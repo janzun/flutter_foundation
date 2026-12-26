@@ -78,6 +78,12 @@ public class CoreCameraPlugin
 
   @Override
   public void onDetachedFromEngine(@NonNull FlutterPluginBinding binding) {
+    if (pendingPermissionResult != null) {
+      MethodChannel.Result res = pendingPermissionResult;
+      pendingPermissionResult = null;
+      res.error("EngineDetached", "Plugin detached while permission request was pending", null);
+    }
+    analysisEventSink = null;
     if (methodChannel != null) {
       methodChannel.setMethodCallHandler(null);
       methodChannel = null;
@@ -122,6 +128,11 @@ public class CoreCameraPlugin
   }
 
   private void detachActivity() {
+    if (pendingPermissionResult != null) {
+      MethodChannel.Result res = pendingPermissionResult;
+      pendingPermissionResult = null;
+      res.error("ActivityDetached", "Activity detached before permission result arrived", null);
+    }
     if (activityBinding != null) {
       activityBinding.removeRequestPermissionsResultListener(this);
       activityBinding = null;
@@ -357,6 +368,13 @@ public class CoreCameraPlugin
     if (ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA)
         == PackageManager.PERMISSION_GRANTED) {
       result.success("granted");
+      return;
+    }
+    if (pendingPermissionResult != null) {
+      result.error(
+          "PermissionRequestInProgress",
+          "Another camera permission request is already in progress",
+          null);
       return;
     }
     pendingPermissionResult = result;

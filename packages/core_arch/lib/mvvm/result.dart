@@ -52,6 +52,17 @@ sealed class Result<T> {
         Err(error: final e) => e,
       };
 
+  /// 函数式位置参数折叠匹配（与 [when] 等价）
+  R fold<R>(
+    R Function(T value) onOk,
+    R Function(AppException error) onErr,
+  ) {
+    return switch (this) {
+      Ok(value: final v) => onOk(v),
+      Err(error: final e) => onErr(e),
+    };
+  }
+
   /// 模式匹配解析
   R when<R>({
     required R Function(T value) ok,

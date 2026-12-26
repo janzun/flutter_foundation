@@ -198,4 +198,125 @@ void main() {
     expect(coordinator.stateNotifier.value, isA<BackupIdle>());
     await coordinator.dispose();
   });
+
+  test('single-flight lock blocks concurrent syncNow even before async isPro resolves', () async {
+    final proGate = Completer<bool>();
+    final coordinator = BackupCoordinator(
+      config: BackupConfig(
+        appId: 'app_5',
+        isPro: () => proGate.future,
+        excludeFromSystemBackupWhenPro: false,
+      ),
+      dataSource: dataSource,
+      provider: provider,
+      tempDirProvider: () async => tempRoot,
+      connectivityChecker: () async => [ConnectivityResult.wifi],
+    );
+    await coordinator.initialize();
+
+    final firstFuture = coordinator.syncNow();
+    final secondRes = await coordinator.syncNow();
+    expect(secondRes.isErr, isTrue);
+    expect(secondRes.errorCode, BackupErrorCode.providerError);
+
+    proGate.complete(true);
+    final firstRes = await firstFuture;
+    expect(firstRes.isOk, isTrue);
+    await coordinator.dispose();
+  });
+
+  test('markDirty during in-flight sync preserves dirty flag', () async {
+    provider.uploadGate = Completer<void>();
+    final coordinator = BackupCoordinator(
+      config: BackupConfig(
+        appId: 'app_6',
+        isPro: () => true,
+        excludeFromSystemBackupWhenPro: false,
+        debounceDuration: const Duration(hours: 1),
+      ),
+      dataSource: dataSource,
+      provider: provider,
+      tempDirProvider: () async => tempRoot,
+      connectivityChecker: () async => [ConnectivityResult.wifi],
+    );
+    await coordinator.initialize();
+
+    final syncFuture = coordinator.syncNow();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    // Mutate while upload is still running
+    await coordinator.markDirty();
+    provider.uploadGate!.complete();
+    final res = await syncFuture;
+    expect(res.isOk, isTrue);
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('core_backup_dirty_app_6'), isTrue);
+    await coordinator.dispose();
+  });
+
+  test('restoreFromCloud rejects invalid remote sha256 and handles authExpired', () async {
+    final coordinator = BackupCoordinator(
+      config: BackupConfig(
+        appId: 'app_7',
+        isPro: () => true,
+        excludeFromSystemBackupWhenPro: false,
+      ),
+      dataSource: dataSource,
+      provider: provider,
+      tempDirProvider: () async => tempRoot,
+      connectivityChecker: () async => [ConnectivityResult.wifi],
+    );
+    await coordinator.initialize();
+
+    provider.remoteManifest = const BackupManifest(
+      appId: 'app_7',
+      schemaVersion: 1,
+      createdAtMs: 1700000000000,
+      sha256: '',
+    );
+    final invalidRes = await coordinator.restoreFromCloud();
+    expect(invalidRes.isErr, isTrue);
+    expect(invalidRes.errorCode, BackupErrorCode.corruptArchive);
+
+    provider.authorized = false;
+    final authRes = await coordinator.restoreFromCloud();
+    expect(authRes.isErr, isTrue);
+    expect(authRes.errorCode, BackupErrorCode.authExpired);
+    expect(coordinator.stateNotifier.value, isA<BackupAuthExpired>());
+    await coordinator.dispose();
+  });
+
+  test('exportLocalZip and importLocalZip validate appId and clear dirty flag', () async {
+    final coordinator = BackupCoordinator(
+      config: BackupConfig(
+        appId: 'app_8',
+        isPro: () => true,
+        excludeFromSystemBackupWhenPro: false,
+        debounceDuration: const Duration(hours: 1),
+      ),
+      dataSource: dataSource,
+      provider: provider,
+      tempDirProvider: () async => tempRoot,
+      connectivityChecker: () async => [ConnectivityResult.wifi],
+    );
+    await coordinator.initialize();
+
+    dataSource.content = 'local_export_data';
+    final exportRes = await coordinator.exportLocalZip(
+      customFileName: 'local_export.zip',
+    );
+    expect(exportRes.isOk, isTrue);
+
+    await coordinator.markDirty();
+    dataSource.content = 'wiped';
+    final importRes = await coordinator.importLocalZip(exportRes.data!);
+    expect(importRes.isOk, isTrue);
+    expect(dataSource.content, 'local_export_data');
+    expect((coordinator.stateNotifier.value as BackupIdle).lastManifest?.appId, 'app_8');
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('core_backup_dirty_app_8'), isFalse);
+    await coordinator.dispose();
+  });
 }

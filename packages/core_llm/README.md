@@ -4,7 +4,7 @@
 跨平台通用 LLM 适配器与 AI 提示词工具包。统一封装 Google Gemini 与 OpenAI Compatible（支持 DeepSeek、OpenAI、月之暗面等任意兼容规范接口）的非流式与流式生成调用。内置会议纪要与录音转写结构化提炼工具 `SummaryHelper`，支持纯净 Markdown 导出与多语言自适应。
 
 ## 2. 最新版本 Tag 与支持平台
-- **最新 Tag**：`llm@1.0.0`
+- **最新 Tag**：`llm@1.0.1`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（全平台纯 HTTP/SSE）
 
 ## 3. 接入方式
@@ -15,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_llm
-      ref: llm@1.0.0
+      ref: llm@1.0.1
 ```
 
 ## 4. 必要配置
@@ -23,9 +23,10 @@ dependencies:
 
 ## 5. 标准使用约束与极简接线范例 (Usage Contract)
 ```dart
-final client = CoreLlmClient.gemini(apiKey: apiKey, model: "gemini-2.5-flash");
-final stream = client.generateStream(prompt: "总结以下内容...");
+final client = CoreLlmClient.gemini(apiKey: apiKey, modelName: 'gemini-2.5-flash');
+final stream = client.generateStream(LlmRequest.prompt('总结以下内容...'));
 await for (final chunk in stream) { /* 增量渲染 */ }
+client.close();
 ```
 
 ---
@@ -42,7 +43,7 @@ class CoreLlmClient {
   /// 快速构建 Google Gemini 客户端
   factory CoreLlmClient.gemini({
     required String apiKey,
-    String modelName = 'gemini-1.5-flash',
+    String modelName = 'gemini-2.5-flash',
   });
 
   /// 快速构建 OpenAI 兼容端点客户端（DeepSeek / ChatGPT 等）
@@ -56,11 +57,14 @@ class CoreLlmClient {
   /// 非流式生成
   Future<LlmResponse> generate(LlmRequest request);
 
-  /// 流式 Token/块生成
+  /// 流式 Token/块生成（真实 SSE 增量流；注：Flutter Web 默认 Dio XHR 适配器可能整体缓冲，按需替换 Fetch 适配器）
   Stream<String> generateStream(LlmRequest request);
 
   /// 会议与纪要提炼助手
   SummaryHelper get summary;
+
+  /// 释放底层 HTTP 连接资源
+  void close({bool force = false});
 }
 ```
 
@@ -156,7 +160,18 @@ class SummaryHelper {
   Future<String> generateMarkdownSummary(
     String transcript, {
     String template = 'meeting',
+    int maxTokens = 2048,
   });
+
+  /// 根据转写内容生成结构化会议纪要模型（overview / keyPoints / actionItems）
+  Future<MeetingSummaryResult> generateSummary(
+    String transcript, {
+    String template = 'meeting',
+    int maxTokens = 2048,
+  });
+
+  /// 解析 JSON 或结构化 Markdown 总结为 MeetingSummaryResult
+  static MeetingSummaryResult parseSummaryResponse(String rawText);
 }
 
 class MeetingSummaryResult {

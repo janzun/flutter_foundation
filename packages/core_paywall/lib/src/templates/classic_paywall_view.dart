@@ -263,8 +263,10 @@ class ClassicPaywallView extends StatelessWidget {
                                   else
                                     ...controller.plans.map(
                                       (plan) => Padding(
-                                        padding:
-                                            const EdgeInsets.only(bottom: 10),
+                                        padding: EdgeInsets.only(
+                                          top: plan.badgeText != null ? 6 : 0,
+                                          bottom: 10,
+                                        ),
                                         child: _PlanCard(
                                           plan: plan,
                                           isSelected: selected?.id == plan.id,
@@ -295,6 +297,7 @@ class ClassicPaywallView extends StatelessWidget {
                           PaywallErrorBanner(
                             message: controller.errorMessage,
                             isRestore: controller.isRestoreError,
+                            isLoadError: controller.isLoadError,
                           ),
                           if (strings.trustNote != null &&
                               strings.trustNote!.isNotEmpty) ...[
@@ -585,41 +588,46 @@ class _PlanCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (plan.originalPrice != null) ...[
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 2,
+                        children: [
+                          if (plan.originalPrice != null)
+                            Text(
+                              plan.originalPrice!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: secondaryColor,
+                                decoration: TextDecoration.lineThrough,
+                              ),
+                            ),
                           Text(
-                            plan.originalPrice!,
+                            plan.localizedPrice,
                             style: TextStyle(
-                              fontSize: 12,
-                              color: secondaryColor,
-                              decoration: TextDecoration.lineThrough,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: textColor,
                             ),
                           ),
-                          const SizedBox(width: 6),
                         ],
+                      ),
+                      if (plan.pricePerUnitText != null) ...[
+                        const SizedBox(height: 2),
                         Text(
-                          plan.localizedPrice,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: textColor,
-                          ),
+                          plan.pricePerUnitText!,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(fontSize: 11, color: secondaryColor),
                         ),
                       ],
-                    ),
-                    if (plan.pricePerUnitText != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        plan.pricePerUnitText!,
-                        style: TextStyle(fontSize: 11, color: secondaryColor),
-                      ),
                     ],
-                  ],
+                  ),
                 ),
               ],
             ),

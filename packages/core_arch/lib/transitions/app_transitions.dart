@@ -72,10 +72,7 @@ class AppTransitions {
       reverseTransitionDuration: reverseDuration,
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
         return FadeTransition(
-          opacity: CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOut,
-          ),
+          opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
           child: child,
         );
       },

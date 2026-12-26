@@ -73,14 +73,20 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
   public static void detectFacesFromFile(
       @Nullable Context context,
       @NonNull String filePath,
-      @NonNull final StaticAnalysisCallback callback) throws IOException {
-    if (context != null) {
-      InputImage image = InputImage.fromFilePath(context, Uri.fromFile(new File(filePath)));
-      detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
-      return;
-    }
+      @NonNull final StaticAnalysisCallback callback) {
     staticDecodeExecutor.execute(
         () -> {
+          if (context != null) {
+            try {
+              InputImage image =
+                  InputImage.fromFilePath(context, Uri.fromFile(new File(filePath)));
+              detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback, null);
+              return;
+            } catch (Exception e) {
+              mainHandler.post(() -> callback.onError(e));
+              return;
+            }
+          }
           Bitmap bitmap = BitmapFactory.decodeFile(filePath);
           if (bitmap == null) {
             mainHandler.post(
@@ -95,7 +101,14 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
           } catch (Exception ignored) {
           }
           InputImage image = InputImage.fromBitmap(bitmap, rotationDegrees);
-          detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
+          detectFacesFromImage(
+              image,
+              image.getWidth(),
+              image.getHeight(),
+              callback,
+              () -> {
+                if (!bitmap.isRecycled()) bitmap.recycle();
+              });
         });
   }
 
@@ -118,7 +131,14 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
           } catch (Exception ignored) {
           }
           InputImage image = InputImage.fromBitmap(bitmap, rotationDegrees);
-          detectFacesFromImage(image, image.getWidth(), image.getHeight(), callback);
+          detectFacesFromImage(
+              image,
+              image.getWidth(),
+              image.getHeight(),
+              callback,
+              () -> {
+                if (!bitmap.isRecycled()) bitmap.recycle();
+              });
         });
   }
 
@@ -167,6 +187,15 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
       final int imageWidth,
       final int imageHeight,
       @NonNull final StaticAnalysisCallback callback) {
+    detectFacesFromImage(image, imageWidth, imageHeight, callback, null);
+  }
+
+  private static void detectFacesFromImage(
+      @NonNull InputImage image,
+      final int imageWidth,
+      final int imageHeight,
+      @NonNull final StaticAnalysisCallback callback,
+      @Nullable final Runnable onCleanup) {
     FaceDetector detector = getStaticFaceDetector();
     detector
         .process(image)
@@ -246,9 +275,18 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
 
                 serializedFaces.add(faceMap);
               }
-              callback.onSuccess(serializedFaces);
+              mainHandler.post(() -> callback.onSuccess(serializedFaces));
             })
-        .addOnFailureListener(callback::onError);
+        .addOnFailureListener(error -> mainHandler.post(() -> callback.onError(error)))
+        .addOnCompleteListener(
+            task -> {
+              if (onCleanup != null) {
+                try {
+                  onCleanup.run();
+                } catch (Exception ignored) {
+                }
+              }
+            });
   }
 
   public interface StaticAnalysisCallback {
@@ -307,81 +345,78 @@ public class MlKitFaceAnalyzer implements NativeFrameAnalyzer {
     final double avgLuminance = sampleAmbientLuminance(imageProxy);
     final boolean isAmbientDark = avgLuminance < 72.0;
 
-    // 2. 硬件零拷贝构建 InputImage
-    final InputImage inputImage;
+    // 2. 硬件零拷贝构建 InputImage 并执行推理
     try {
-      inputImage = InputImage.fromMediaImage(mediaImage, rotation);
+      final InputImage inputImage = InputImage.fromMediaImage(mediaImage, rotation);
+      faceDetector
+          .process(inputImage)
+          .addOnSuccessListener(
+              faces -> {
+                if (isClosed) return;
+
+                List<Map<String, Object>> serializedFaces = new ArrayList<>(faces.size());
+                Face largestFace = null;
+                int maxArea = 0;
+
+                for (Face face : faces) {
+                  Rect box = face.getBoundingBox();
+                  int area = box.width() * box.height();
+                  if (area > maxArea) {
+                    maxArea = area;
+                    largestFace = face;
+                  }
+
+                  Map<String, Object> faceMap = new HashMap<>(10);
+                  faceMap.put("left", (double) box.left);
+                  faceMap.put("top", (double) box.top);
+                  faceMap.put("right", (double) box.right);
+                  faceMap.put("bottom", (double) box.bottom);
+                  faceMap.put("headEulerAngleX", (double) face.getHeadEulerAngleX());
+                  faceMap.put("headEulerAngleY", (double) face.getHeadEulerAngleY());
+                  faceMap.put("headEulerAngleZ", (double) face.getHeadEulerAngleZ());
+                  if (face.getLeftEyeOpenProbability() != null) {
+                    faceMap.put("leftEyeOpenProbability", (double) face.getLeftEyeOpenProbability());
+                  }
+                  if (face.getRightEyeOpenProbability() != null) {
+                    faceMap.put(
+                        "rightEyeOpenProbability", (double) face.getRightEyeOpenProbability());
+                  }
+                  if (face.getSmilingProbability() != null) {
+                    faceMap.put("smilingProbability", (double) face.getSmilingProbability());
+                  }
+                  if (face.getTrackingId() != null) {
+                    faceMap.put("trackingId", face.getTrackingId());
+                  }
+                  serializedFaces.add(faceMap);
+                }
+
+                // 触发智能人脸中心自动追焦与测光
+                if (largestFace != null && uprightWidth > 0 && uprightHeight > 0) {
+                  Rect box = largestFace.getBoundingBox();
+                  float normX = Math.max(0.1f, Math.min(0.9f, box.exactCenterX() / uprightWidth));
+                  float normY = Math.max(0.1f, Math.min(0.9f, box.exactCenterY() / uprightHeight));
+                  callback.onFaceCenterForAutoFocus(normX, normY);
+                }
+
+                Map<String, Object> payload = new HashMap<>(7);
+                payload.put("type", "face");
+                payload.put("frameWidth", (double) uprightWidth);
+                payload.put("frameHeight", (double) uprightHeight);
+                payload.put("isAmbientDark", isAmbientDark);
+                payload.put("ambientLuminance", avgLuminance);
+                payload.put("faces", serializedFaces);
+
+                callback.onAnalysisResult(payload);
+              })
+          .addOnCompleteListener(
+              task -> {
+                isProcessing.set(false);
+                onComplete.run();
+              });
     } catch (Exception e) {
       isProcessing.set(false);
       onComplete.run();
-      return;
     }
-
-    faceDetector
-        .process(inputImage)
-        .addOnSuccessListener(
-            faces -> {
-              if (isClosed) return;
-
-              List<Map<String, Object>> serializedFaces = new ArrayList<>(faces.size());
-              Face largestFace = null;
-              int maxArea = 0;
-
-              for (Face face : faces) {
-                Rect box = face.getBoundingBox();
-                int area = box.width() * box.height();
-                if (area > maxArea) {
-                  maxArea = area;
-                  largestFace = face;
-                }
-
-                Map<String, Object> faceMap = new HashMap<>(10);
-                faceMap.put("left", (double) box.left);
-                faceMap.put("top", (double) box.top);
-                faceMap.put("right", (double) box.right);
-                faceMap.put("bottom", (double) box.bottom);
-                faceMap.put("headEulerAngleX", (double) face.getHeadEulerAngleX());
-                faceMap.put("headEulerAngleY", (double) face.getHeadEulerAngleY());
-                faceMap.put("headEulerAngleZ", (double) face.getHeadEulerAngleZ());
-                if (face.getLeftEyeOpenProbability() != null) {
-                  faceMap.put("leftEyeOpenProbability", (double) face.getLeftEyeOpenProbability());
-                }
-                if (face.getRightEyeOpenProbability() != null) {
-                  faceMap.put(
-                      "rightEyeOpenProbability", (double) face.getRightEyeOpenProbability());
-                }
-                if (face.getSmilingProbability() != null) {
-                  faceMap.put("smilingProbability", (double) face.getSmilingProbability());
-                }
-                if (face.getTrackingId() != null) {
-                  faceMap.put("trackingId", face.getTrackingId());
-                }
-                serializedFaces.add(faceMap);
-              }
-
-              // 触发智能人脸中心自动追焦与测光
-              if (largestFace != null && uprightWidth > 0 && uprightHeight > 0) {
-                Rect box = largestFace.getBoundingBox();
-                float normX = Math.max(0.1f, Math.min(0.9f, box.exactCenterX() / uprightWidth));
-                float normY = Math.max(0.1f, Math.min(0.9f, box.exactCenterY() / uprightHeight));
-                callback.onFaceCenterForAutoFocus(normX, normY);
-              }
-
-              Map<String, Object> payload = new HashMap<>(7);
-              payload.put("type", "face");
-              payload.put("frameWidth", (double) uprightWidth);
-              payload.put("frameHeight", (double) uprightHeight);
-              payload.put("isAmbientDark", isAmbientDark);
-              payload.put("ambientLuminance", avgLuminance);
-              payload.put("faces", serializedFaces);
-
-              callback.onAnalysisResult(payload);
-            })
-        .addOnCompleteListener(
-            task -> {
-              isProcessing.set(false);
-              onComplete.run();
-            });
   }
 
   private double sampleAmbientLuminance(@NonNull ImageProxy imageProxy) {

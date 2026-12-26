@@ -13,7 +13,7 @@ class CoreLlmClient {
   /// Creates a [CoreLlmClient] configured for Google Gemini.
   factory CoreLlmClient.gemini({
     required String apiKey,
-    String modelName = 'gemini-1.5-flash',
+    String modelName = 'gemini-2.5-flash',
   }) {
     return CoreLlmClient(GeminiProvider(
       apiKey: apiKey,
@@ -46,4 +46,7 @@ class CoreLlmClient {
 
   /// Convenience accessor for meeting & transcription summarization.
   SummaryHelper get summary => SummaryHelper(provider);
+
+  /// Releases underlying HTTP client resources held by [provider].
+  void close({bool force = false}) => provider.close(force: force);
 }

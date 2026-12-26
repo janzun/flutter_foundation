@@ -114,13 +114,10 @@ public final class NativeMediaProcessor {
       ExifInterface exif = new ExifInterface(sourceFile.getAbsolutePath());
       int orientation =
           exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
-      int degrees = exifOrientationToDegrees(orientation);
-      if (degrees != 0) {
-        Bitmap rotated = rotateBitmap(decoded, degrees);
-        if (rotated != decoded) {
-          decoded.recycle();
-          decoded = rotated;
-        }
+      Bitmap oriented = applyExifOrientation(decoded, orientation);
+      if (oriented != decoded) {
+        decoded.recycle();
+        decoded = oriented;
       }
       Map<String, Object> result = processBitmapAndSave(context, decoded, aspectRatioStr, options);
       // 清理临时源文件
@@ -142,175 +139,199 @@ public final class NativeMediaProcessor {
       @NonNull String aspectRatioStr,
       @Nullable Map<String, Object> options)
       throws IOException {
-    Bitmap working = sourceBitmap;
-    boolean cropToAspectRatio =
-        options == null || !Boolean.FALSE.equals(options.get("cropToAspectRatio"));
-    if (cropToAspectRatio) {
-      Bitmap cropped = cropToTargetAspect(working, aspectRatioStr);
-      if (cropped != working) {
-        working = cropped;
-      }
-    }
-
-    int quality = 92;
-    String formatStr = "jpeg";
-    Integer archiveMaxSide = null;
-    Integer thumbnailMaxSide = null;
-    Map<String, Object> watermarkMap = null;
-
-    if (options != null) {
-      Object q = options.get("quality");
-      if (q instanceof Number) quality = Math.max(1, Math.min(100, ((Number) q).intValue()));
-      Object f = options.get("format");
-      if (f != null) formatStr = f.toString();
-      Object aMax = options.get("archiveMaxSide");
-      if (aMax instanceof Number) archiveMaxSide = ((Number) aMax).intValue();
-      Object tMax = options.get("thumbnailMaxSide");
-      if (tMax instanceof Number) thumbnailMaxSide = ((Number) tMax).intValue();
-      Object wm = options.get("watermark");
-      if (wm instanceof Map) watermarkMap = (Map<String, Object>) wm;
-    }
-
-    Bitmap mainBitmap = working;
-    if (archiveMaxSide != null && archiveMaxSide > 0) {
-      Bitmap scaled = resizeMaxSide(mainBitmap, archiveMaxSide);
-      if (scaled != mainBitmap) {
-        if (mainBitmap != sourceBitmap) mainBitmap.recycle();
-        mainBitmap = scaled;
-      }
-    }
-
-    boolean applyWatermarkToThumb =
-        watermarkMap != null && Boolean.TRUE.equals(watermarkMap.get("applyToThumbnail"));
-
+    Bitmap mainBitmap = sourceBitmap;
     Bitmap thumbBitmap = null;
-    if (thumbnailMaxSide != null && thumbnailMaxSide > 0) {
-      if (applyWatermarkToThumb && watermarkMap != null) {
-        Bitmap watermarkedMain = applyWatermarkCopy(mainBitmap, watermarkMap);
-        if (watermarkedMain != mainBitmap) {
-          if (mainBitmap != sourceBitmap) mainBitmap.recycle();
-          mainBitmap = watermarkedMain;
+    try {
+      boolean cropToAspectRatio =
+          options == null || !Boolean.FALSE.equals(options.get("cropToAspectRatio"));
+      if (cropToAspectRatio) {
+        Bitmap cropped = cropToTargetAspect(mainBitmap, aspectRatioStr);
+        if (cropped != mainBitmap) {
+          mainBitmap = cropped;
         }
-        thumbBitmap = resizeMaxSide(mainBitmap, thumbnailMaxSide);
-      } else {
-        thumbBitmap = resizeMaxSide(mainBitmap, thumbnailMaxSide);
-        if (watermarkMap != null) {
-          Bitmap watermarkedMain = applyWatermarkCopy(mainBitmap, watermarkMap);
+      }
+
+      int quality = 92;
+      String formatStr = "jpeg";
+      Integer archiveMaxSide = null;
+      Integer thumbnailMaxSide = null;
+      Map<String, Object> watermarkMap = null;
+
+      if (options != null) {
+        Object q = options.get("quality");
+        if (q instanceof Number) quality = Math.max(1, Math.min(100, ((Number) q).intValue()));
+        Object f = options.get("format");
+        if (f != null) formatStr = f.toString();
+        Object aMax = options.get("archiveMaxSide");
+        if (aMax instanceof Number) archiveMaxSide = ((Number) aMax).intValue();
+        Object tMax = options.get("thumbnailMaxSide");
+        if (tMax instanceof Number) thumbnailMaxSide = ((Number) tMax).intValue();
+        Object wm = options.get("watermark");
+        if (wm instanceof Map) watermarkMap = (Map<String, Object>) wm;
+      }
+
+      if (archiveMaxSide != null && archiveMaxSide > 0) {
+        Bitmap scaled = resizeMaxSide(mainBitmap, archiveMaxSide);
+        if (scaled != mainBitmap) {
+          if (mainBitmap != sourceBitmap && !mainBitmap.isRecycled()) mainBitmap.recycle();
+          mainBitmap = scaled;
+        }
+      }
+
+      boolean applyWatermarkToThumb =
+          watermarkMap != null && Boolean.TRUE.equals(watermarkMap.get("applyToThumbnail"));
+
+      if (thumbnailMaxSide != null && thumbnailMaxSide > 0) {
+        if (applyWatermarkToThumb && watermarkMap != null) {
+          Bitmap watermarkedMain = applyWatermarkCopy(mainBitmap, watermarkMap, true);
           if (watermarkedMain != mainBitmap) {
-            if (mainBitmap != sourceBitmap) mainBitmap.recycle();
+            if (mainBitmap != sourceBitmap && !mainBitmap.isRecycled()) mainBitmap.recycle();
             mainBitmap = watermarkedMain;
           }
+          thumbBitmap = resizeMaxSide(mainBitmap, thumbnailMaxSide);
+        } else {
+          thumbBitmap = resizeMaxSide(mainBitmap, thumbnailMaxSide);
+          if (watermarkMap != null) {
+            // 若 thumbBitmap 与 mainBitmap 指向同一对象，必须强制拷贝防误污染缩略图或回收崩溃
+            boolean allowMutateInPlace = (thumbBitmap != mainBitmap);
+            Bitmap watermarkedMain =
+                applyWatermarkCopy(mainBitmap, watermarkMap, allowMutateInPlace);
+            if (watermarkedMain != mainBitmap) {
+              if (mainBitmap != sourceBitmap
+                  && mainBitmap != thumbBitmap
+                  && !mainBitmap.isRecycled()) {
+                mainBitmap.recycle();
+              }
+              mainBitmap = watermarkedMain;
+            }
+          }
+        }
+      } else if (watermarkMap != null) {
+        Bitmap watermarkedMain = applyWatermarkCopy(mainBitmap, watermarkMap, true);
+        if (watermarkedMain != mainBitmap) {
+          if (mainBitmap != sourceBitmap && !mainBitmap.isRecycled()) mainBitmap.recycle();
+          mainBitmap = watermarkedMain;
         }
       }
-    } else if (watermarkMap != null) {
-      Bitmap watermarkedMain = applyWatermarkCopy(mainBitmap, watermarkMap);
-      if (watermarkedMain != mainBitmap) {
-        if (mainBitmap != sourceBitmap) mainBitmap.recycle();
-        mainBitmap = watermarkedMain;
+
+      String ext = "webp".equalsIgnoreCase(formatStr) ? ".webp" : ".jpg";
+      Bitmap.CompressFormat compressFormat = resolveCompressFormat(formatStr);
+
+      File cacheDir = context.getCacheDir();
+      File mainFile = new File(cacheDir, "CAP_" + UUID.randomUUID() + ext);
+      writeBitmapToFile(mainBitmap, mainFile, compressFormat, quality);
+
+      String thumbPath = null;
+      if (thumbBitmap != null) {
+        File thumbFile = new File(cacheDir, "THUMB_" + UUID.randomUUID() + ext);
+        writeBitmapToFile(thumbBitmap, thumbFile, compressFormat, Math.min(quality, 85));
+        thumbPath = thumbFile.getAbsolutePath();
       }
-    }
 
-    String ext = "webp".equalsIgnoreCase(formatStr) ? ".webp" : ".jpg";
-    Bitmap.CompressFormat compressFormat = resolveCompressFormat(formatStr);
+      int outWidth = mainBitmap.getWidth();
+      int outHeight = mainBitmap.getHeight();
 
-    File cacheDir = context.getCacheDir();
-    File mainFile = new File(cacheDir, "CAP_" + UUID.randomUUID() + ext);
-    writeBitmapToFile(mainBitmap, mainFile, compressFormat, quality);
-
-    String thumbPath = null;
-    if (thumbBitmap != null) {
-      File thumbFile = new File(cacheDir, "THUMB_" + UUID.randomUUID() + ext);
-      writeBitmapToFile(thumbBitmap, thumbFile, compressFormat, Math.min(quality, 85));
-      thumbPath = thumbFile.getAbsolutePath();
-      if (thumbBitmap != mainBitmap && !thumbBitmap.isRecycled()) {
+      Map<String, Object> result = new HashMap<>(4);
+      result.put("mainPath", mainFile.getAbsolutePath());
+      if (thumbPath != null) {
+        result.put("thumbnailPath", thumbPath);
+      }
+      result.put("width", outWidth);
+      result.put("height", outHeight);
+      return result;
+    } finally {
+      if (thumbBitmap != null
+          && thumbBitmap != mainBitmap
+          && thumbBitmap != sourceBitmap
+          && !thumbBitmap.isRecycled()) {
         thumbBitmap.recycle();
       }
+      if (mainBitmap != sourceBitmap && !mainBitmap.isRecycled()) {
+        mainBitmap.recycle();
+      }
     }
-
-    int outWidth = mainBitmap.getWidth();
-    int outHeight = mainBitmap.getHeight();
-    if (mainBitmap != sourceBitmap && !mainBitmap.isRecycled()) {
-      mainBitmap.recycle();
-    }
-
-    Map<String, Object> result = new HashMap<>(4);
-    result.put("mainPath", mainFile.getAbsolutePath());
-    if (thumbPath != null) {
-      result.put("thumbnailPath", thumbPath);
-    }
-    result.put("width", outWidth);
-    result.put("height", outHeight);
-    return result;
   }
 
   @NonNull
   private static Bitmap applyWatermarkCopy(
-      @NonNull Bitmap baseBitmap, @NonNull Map<String, Object> watermarkMap) {
+      @NonNull Bitmap baseBitmap,
+      @NonNull Map<String, Object> watermarkMap,
+      boolean allowMutateInPlace) {
+    final boolean isEphemeralBytes = watermarkMap.get("imageBytes") instanceof byte[];
     Bitmap wmBitmap = loadWatermarkBitmap(watermarkMap);
     if (wmBitmap == null || wmBitmap.getWidth() <= 0 || wmBitmap.getHeight() <= 0) {
+      if (isEphemeralBytes && wmBitmap != null && !wmBitmap.isRecycled()) {
+        wmBitmap.recycle();
+      }
       return baseBitmap;
     }
 
-    Bitmap mutable =
-        baseBitmap.isMutable()
-            ? baseBitmap
-            : baseBitmap.copy(Bitmap.Config.ARGB_8888, true);
-    if (mutable == null) return baseBitmap;
+    try {
+      Bitmap mutable =
+          (allowMutateInPlace && baseBitmap.isMutable())
+              ? baseBitmap
+              : baseBitmap.copy(Bitmap.Config.ARGB_8888, true);
+      if (mutable == null) return baseBitmap;
 
-    String alignment =
-        watermarkMap.get("alignment") != null
-            ? watermarkMap.get("alignment").toString()
-            : "bottomRight";
-    float widthFraction =
-        watermarkMap.get("widthFraction") instanceof Number
-            ? ((Number) watermarkMap.get("widthFraction")).floatValue()
-            : 0.25f;
-    float marginFraction =
-        watermarkMap.get("marginFraction") instanceof Number
-            ? ((Number) watermarkMap.get("marginFraction")).floatValue()
-            : 0.03f;
-    float opacity =
-        watermarkMap.get("opacity") instanceof Number
-            ? ((Number) watermarkMap.get("opacity")).floatValue()
-            : 1.0f;
+      String alignment =
+          watermarkMap.get("alignment") != null
+              ? watermarkMap.get("alignment").toString()
+              : "bottomRight";
+      float widthFraction =
+          watermarkMap.get("widthFraction") instanceof Number
+              ? ((Number) watermarkMap.get("widthFraction")).floatValue()
+              : 0.25f;
+      float marginFraction =
+          watermarkMap.get("marginFraction") instanceof Number
+              ? ((Number) watermarkMap.get("marginFraction")).floatValue()
+              : 0.03f;
+      float opacity =
+          watermarkMap.get("opacity") instanceof Number
+              ? ((Number) watermarkMap.get("opacity")).floatValue()
+              : 1.0f;
 
-    int targetW = Math.max(1, Math.round(mutable.getWidth() * widthFraction));
-    int targetH =
-        Math.max(1, Math.round(targetW * ((float) wmBitmap.getHeight() / wmBitmap.getWidth())));
-    int margin = Math.round(Math.min(mutable.getWidth(), mutable.getHeight()) * marginFraction);
+      int targetW = Math.max(1, Math.round(mutable.getWidth() * widthFraction));
+      int targetH =
+          Math.max(1, Math.round(targetW * ((float) wmBitmap.getHeight() / wmBitmap.getWidth())));
+      int margin = Math.round(Math.min(mutable.getWidth(), mutable.getHeight()) * marginFraction);
 
-    int left;
-    int top;
-    switch (alignment) {
-      case "topLeft":
-        left = margin;
-        top = margin;
-        break;
-      case "topRight":
-        left = mutable.getWidth() - targetW - margin;
-        top = margin;
-        break;
-      case "bottomLeft":
-        left = margin;
-        top = mutable.getHeight() - targetH - margin;
-        break;
-      case "center":
-        left = (mutable.getWidth() - targetW) / 2;
-        top = (mutable.getHeight() - targetH) / 2;
-        break;
-      case "bottomRight":
-      default:
-        left = mutable.getWidth() - targetW - margin;
-        top = mutable.getHeight() - targetH - margin;
-        break;
+      int left;
+      int top;
+      switch (alignment) {
+        case "topLeft":
+          left = margin;
+          top = margin;
+          break;
+        case "topRight":
+          left = mutable.getWidth() - targetW - margin;
+          top = margin;
+          break;
+        case "bottomLeft":
+          left = margin;
+          top = mutable.getHeight() - targetH - margin;
+          break;
+        case "center":
+          left = (mutable.getWidth() - targetW) / 2;
+          top = (mutable.getHeight() - targetH) / 2;
+          break;
+        case "bottomRight":
+        default:
+          left = mutable.getWidth() - targetW - margin;
+          top = mutable.getHeight() - targetH - margin;
+          break;
+      }
+
+      Canvas canvas = new Canvas(mutable);
+      Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+      paint.setAlpha(Math.max(0, Math.min(255, Math.round(opacity * 255))));
+      Rect dst = new Rect(left, top, left + targetW, top + targetH);
+      canvas.drawBitmap(wmBitmap, null, dst, paint);
+      return mutable;
+    } finally {
+      if (isEphemeralBytes && !wmBitmap.isRecycled()) {
+        wmBitmap.recycle();
+      }
     }
-
-    Canvas canvas = new Canvas(mutable);
-    Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    paint.setAlpha(Math.max(0, Math.min(255, Math.round(opacity * 255))));
-    Rect dst = new Rect(left, top, left + targetW, top + targetH);
-    canvas.drawBitmap(wmBitmap, null, dst, paint);
-    return mutable;
   }
 
   @Nullable
@@ -378,6 +399,40 @@ public final class NativeMediaProcessor {
     return Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), matrix, true);
   }
 
+  @NonNull
+  private static Bitmap applyExifOrientation(@NonNull Bitmap src, int orientation) {
+    Matrix matrix = new Matrix();
+    switch (orientation) {
+      case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
+        matrix.setScale(-1f, 1f);
+        break;
+      case ExifInterface.ORIENTATION_ROTATE_180:
+        matrix.setRotate(180f);
+        break;
+      case ExifInterface.ORIENTATION_FLIP_VERTICAL:
+        matrix.setRotate(180f);
+        matrix.postScale(-1f, 1f);
+        break;
+      case ExifInterface.ORIENTATION_TRANSPOSE:
+        matrix.setRotate(90f);
+        matrix.postScale(-1f, 1f);
+        break;
+      case ExifInterface.ORIENTATION_ROTATE_90:
+        matrix.setRotate(90f);
+        break;
+      case ExifInterface.ORIENTATION_TRANSVERSE:
+        matrix.setRotate(-90f);
+        matrix.postScale(-1f, 1f);
+        break;
+      case ExifInterface.ORIENTATION_ROTATE_270:
+        matrix.setRotate(270f);
+        break;
+      default:
+        return src;
+    }
+    return Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), matrix, true);
+  }
+
   private static void writeBitmapToFile(
       @NonNull Bitmap bitmap,
       @NonNull File file,
@@ -442,24 +497,28 @@ public final class NativeMediaProcessor {
     ByteBuffer uBuffer = uPlane.getBuffer();
     ByteBuffer vBuffer = vPlane.getBuffer();
 
+    int yLimit = yBuffer.limit();
     int yRowStride = yPlane.getRowStride();
     int yPixelStride = yPlane.getPixelStride();
     int pos = 0;
     for (int row = 0; row < height; row++) {
       int rowStart = row * yRowStride;
-      if (yPixelStride == 1) {
+      if (yPixelStride == 1 && rowStart + width <= yLimit) {
         yBuffer.position(rowStart);
         yBuffer.get(nv21, pos, width);
         pos += width;
       } else {
         for (int col = 0; col < width; col++) {
-          nv21[pos++] = yBuffer.get(rowStart + col * yPixelStride);
+          int idx = rowStart + col * yPixelStride;
+          nv21[pos++] = idx < yLimit ? yBuffer.get(idx) : 0;
         }
       }
     }
 
     int uvHeight = height / 2;
     int uvWidth = width / 2;
+    int uLimit = uBuffer.limit();
+    int vLimit = vBuffer.limit();
     int uRowStride = uPlane.getRowStride();
     int uPixelStride = uPlane.getPixelStride();
     int vRowStride = vPlane.getRowStride();
@@ -469,8 +528,12 @@ public final class NativeMediaProcessor {
       int uRowStart = row * uRowStride;
       int vRowStart = row * vRowStride;
       for (int col = 0; col < uvWidth; col++) {
-        nv21[pos++] = vBuffer.get(vRowStart + col * vPixelStride);
-        nv21[pos++] = uBuffer.get(uRowStart + col * uPixelStride);
+        int vIdx = vRowStart + col * vPixelStride;
+        int uIdx = uRowStart + col * uPixelStride;
+        if (pos + 1 < nv21.length) {
+          nv21[pos++] = vIdx < vLimit ? vBuffer.get(vIdx) : (byte) 128;
+          nv21[pos++] = uIdx < uLimit ? uBuffer.get(uIdx) : (byte) 128;
+        }
       }
     }
     return nv21;

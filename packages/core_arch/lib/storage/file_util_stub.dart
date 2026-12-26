@@ -17,6 +17,25 @@ class FileUtil {
   static Future<bool> deleteFile(String filePath) async => _unsupported();
   static Future<bool> deleteDir(String dirPath, {bool recursive = true}) async => _unsupported();
   static int getFileSize(String filePath) => _unsupported();
+  static Future<int> getDirSizeBytes(Object dir) async => _unsupported();
   static Future<String> getAppCacheSizeString() async => _unsupported();
   static Future<bool> clearAppCache() async => _unsupported();
+  static Future<Never> zipFiles({
+    required List<Object> files,
+    required String targetZipPath,
+    Map<String, String>? pathInZipMap,
+  }) async =>
+      _unsupported();
+  static Future<Never> zipDirectory({
+    required Object sourceDir,
+    required String targetZipPath,
+  }) async =>
+      _unsupported();
+  static Future<Never> unzipFile({
+    required Object zipFile,
+    required String targetDirPath,
+    int maxTotalBytes = 512 * 1024 * 1024,
+    int maxFileCount = 10000,
+  }) async =>
+      _unsupported();
 }

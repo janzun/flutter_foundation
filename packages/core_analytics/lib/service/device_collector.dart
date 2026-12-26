@@ -18,9 +18,10 @@ class DeviceCollector {
   DeviceCollector._();
 
   static DeviceContext? _cachedContext;
+  static Future<DeviceContext>? _inFlightFuture;
   static const String _prefKeyDeviceId = 'core_analytics_device_id';
 
-  /// 获取或采集设备上下文信息（全生命周期单例只采集一次）
+  /// 获取或采集设备上下文信息（全生命周期单例只采集一次，并发调用自动复用在途 Future）
   ///
   /// - [channel]: 应用分发渠道 (如 'appstore', 'google_play', 'xiaomi')
   /// - [customDeviceId]: 外部指定的设备 ID (可选，若不传则由本地持久化 UUID 维护)
@@ -32,6 +33,30 @@ class DeviceCollector {
     if (_cachedContext != null) {
       return _cachedContext!;
     }
+    if (_inFlightFuture != null) {
+      return _inFlightFuture!;
+    }
+
+    final future = _collectInternal(
+      channel: channel,
+      customDeviceId: customDeviceId,
+    );
+    _inFlightFuture = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightFuture, future)) {
+        _inFlightFuture = null;
+      }
+    }
+  }
+
+  static Future<DeviceContext> _collectInternal({
+    String? channel,
+    String? customDeviceId,
+  }) async {
+    // 优先独立读取或持久化 deviceId，避免后续硬件接口异常导致设备 ID 丢失轮转
+    final deviceId = customDeviceId ?? await _getOrCreateDeviceId();
 
     try {
       // 1. 读取应用信息 (package_info_plus)
@@ -39,10 +64,7 @@ class DeviceCollector {
       final appVersion = packageInfo.version;
       final buildNumber = packageInfo.buildNumber;
 
-      // 2. 读取或生成稳定的本地持久化 deviceId
-      final deviceId = customDeviceId ?? await _getOrCreateDeviceId();
-
-      // 3. 读取硬件与操作系统平台信息 (device_info_plus)
+      // 2. 读取硬件与操作系统平台信息 (device_info_plus)
       final deviceInfoPlugin = DeviceInfoPlugin();
       String platformName = 'unknown';
       String deviceBrand = 'unknown';
@@ -53,7 +75,8 @@ class DeviceCollector {
         platformName = 'web';
         final webInfo = await deviceInfoPlugin.webBrowserInfo;
         deviceBrand = webInfo.browserName.name;
-        deviceModel = webInfo.userAgent ?? 'browser';
+        // 避免上报 300+ 字符原始 userAgent 造成单条体积膨胀或字段超长
+        deviceModel = webInfo.browserName.name;
         osVersion = webInfo.platform ?? 'web';
       } else if (defaultTargetPlatform == TargetPlatform.android) {
         platformName = 'android';
@@ -77,11 +100,12 @@ class DeviceCollector {
         platformName = 'windows';
         final winInfo = await deviceInfoPlugin.windowsInfo;
         deviceBrand = 'PC';
-        deviceModel = winInfo.computerName;
+        // 严禁采集 computerName（含用户姓名/主机名 PII），仅采集非个人系统型号
+        deviceModel = winInfo.productName.isNotEmpty ? winInfo.productName : 'Windows PC';
         osVersion = 'Windows ${winInfo.displayVersion}';
       }
 
-      // 4. 读取屏幕分辨率与语言环境 (PlatformDispatcher)
+      // 3. 读取屏幕分辨率与语言环境 (PlatformDispatcher)
       final dispatcher = WidgetsBinding.instance.platformDispatcher;
       int? screenWidth;
       int? screenHeight;
@@ -93,9 +117,9 @@ class DeviceCollector {
 
       final locale = dispatcher.locale;
       final countryCode = locale.countryCode;
-      final language = locale.languageCode;
+      final language = locale.toLanguageTag();
 
-      _cachedContext = DeviceContext(
+      final context = DeviceContext(
         deviceId: deviceId,
         deviceBrand: deviceBrand,
         deviceModel: deviceModel,
@@ -109,11 +133,13 @@ class DeviceCollector {
         countryCode: countryCode,
         language: language,
       );
+      _cachedContext = context;
+      return context;
     } catch (e, stack) {
       debugPrint('DeviceCollector.collectOnce failed: $e\n$stack');
-      // 兜底极简上下文
-      _cachedContext = DeviceContext(
-        deviceId: customDeviceId ?? const Uuid().v4(),
+      // 异常兜底不永久写入 _cachedContext，允许后续重试采集完整环境信息
+      return DeviceContext(
+        deviceId: deviceId,
         deviceBrand: 'unknown',
         deviceModel: 'unknown',
         platform: kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase(),
@@ -123,8 +149,6 @@ class DeviceCollector {
         channel: channel,
       );
     }
-
-    return _cachedContext!;
   }
 
   /// 获取或持久化生成设备 ID
@@ -146,5 +170,6 @@ class DeviceCollector {
   @visibleForTesting
   static void resetCacheForTesting() {
     _cachedContext = null;
+    _inFlightFuture = null;
   }
 }

@@ -1,10 +1,10 @@
 # core_paywall
 
 ## 1. 介绍
-零外部包依赖、由 SKU 商业形态驱动的高转化海外付费墙与合规套件。支持动态下发 5 套黄金模板（经典多套餐、透明试用时间轴、消耗型积分网格、单品直购弹窗、Free vs. Pro 权益对比表），内置基于计费类型自动切换的 Apple/Google 合规页脚、退出挽留拦截器、全链路漏斗事件回调以及购买前拦截钩子（支持游客转正引导）。
+零外部包依赖、由 SKU 商业形态驱动的高转化海外付费墙与合规套件。支持动态下发 6 套黄金模板（经典多套餐、透明试用时间轴、消耗型积分网格、单品直购弹窗、Free vs. Pro 权益对比表、桌面/Web 横向 3 列模板），内置基于计费类型自动切换的 Apple/Google 合规页脚、退出挽留拦截器、全链路漏斗事件回调以及购买前拦截钩子（支持游客转正引导）。
 
 ## 2. 最新版本 Tag 与支持平台
-- **最新 Tag**：`paywall@1.4.0`
+- **最新 Tag**：`paywall@1.4.1`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（全平台纯 Flutter UI 引擎）
 
 ## 3. 接入方式
@@ -15,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_paywall
-      ref: paywall@1.4.0
+      ref: paywall@1.4.1
 ```
 
 ## 4. 必要配置
@@ -23,16 +23,31 @@ dependencies:
 
 ## 5. 标准使用约束与极简接线范例 (Usage Contract)
 ```dart
-final result = await Paywall.show(
+final result = await Paywall.start(
   context,
-  placement: "unlock_pro",
+  placement: 'unlock_pro',
   template: PaywallTemplate.classic,
   plans: plans,
-  links: const PaywallLinks(privacyUrl: "...", termsUrl: "..."),
-  onBeforePurchase: () async => Auth.currentUser != null ? true : (await Auth.signIn()).isSuccess,
-  onPurchase: (plan) async => (await Pay.purchase(plan.product)).isSuccess,
-  onRestore: () async => (await Pay.restorePurchases()).isSuccess,
-  onEvent: (e) => Analytics.track(e.name, e.params),
+  links: PaywallLinks(
+    privacyUrl: 'https://example.com/privacy',
+    termsUrl: 'https://example.com/terms',
+    onOpenUrl: (url) => BrowserUtil.open(url),
+  ),
+  onBeforePurchase: (plan) async =>
+      Auth.currentUser != null ? true : (await Auth.signInAnonymously()).isSuccess,
+  onPurchase: (plan) async {
+    final res = await Pay.purchase(plan.extra!['product'] as ProductInfo);
+    if (res.isSuccess) return const PaywallPurchaseResult.success();
+    if (res.isCancelled) return const PaywallPurchaseResult.cancelled();
+    return PaywallPurchaseResult.failed(res.errorMessage);
+  },
+  onRestore: () async {
+    final res = await Pay.restorePurchases();
+    return res.isSuccess
+        ? const PaywallPurchaseResult.success()
+        : PaywallPurchaseResult.failed(res.errorMessage);
+  },
+  onEvent: (e) => Analytics.trackAction(e.type.name, properties: {'placement': e.placement}),
 );
 ```
 
@@ -47,7 +62,7 @@ class Paywall {
   static Future<PaywallResult> start(
     BuildContext context, {
     required String placement,
-    required List<PaywallPlan> plans,
+    required FutureOr<List<PaywallPlan>> plans,
     required PaywallLinks links,
     required PaywallPurchaseHandler onPurchase,
     PaywallRestoreHandler? onRestore,
@@ -65,17 +80,39 @@ class Paywall {
     WidgetBuilder? contentBuilder,
   });
 
-  /// 底部弹窗模式唤起付费墙，返回关闭后的结果 (purchased / restored / dismissed)
+  /// 底部弹窗模式唤起付费墙（底部弹窗不触发 retentionConfig），返回关闭后的结果
   static Future<PaywallResult> show(
     BuildContext context, {
     required String placement,
-    required List<PaywallPlan> plans,
+    required FutureOr<List<PaywallPlan>> plans,
     required PaywallLinks links,
     required PaywallPurchaseHandler onPurchase,
     PaywallRestoreHandler? onRestore,
     PaywallBeforePurchaseHook? onBeforePurchase,
     PaywallEventCallback? onEvent,
     PaywallTemplate template = PaywallTemplate.classic,
+    PaywallChannel channel = PaywallChannel.overseas,
+    PaywallStrings? strings,
+    PaywallTheme theme = const PaywallTheme(),
+    List<PaywallFeature> features = const [],
+    String? initialSelectedPlanId,
+    String? currentBalanceText,
+    RetentionConfig? retentionConfig,
+    WidgetBuilder? heroBuilder,
+    WidgetBuilder? contentBuilder,
+  });
+
+  /// 桌面/Web 居中圆角弹窗模式唤起付费墙（默认横向 3 列模板并支持挽留弹窗）
+  static Future<PaywallResult> showDialog(
+    BuildContext context, {
+    required String placement,
+    required FutureOr<List<PaywallPlan>> plans,
+    required PaywallLinks links,
+    required PaywallPurchaseHandler onPurchase,
+    PaywallRestoreHandler? onRestore,
+    PaywallBeforePurchaseHook? onBeforePurchase,
+    PaywallEventCallback? onEvent,
+    PaywallTemplate template = PaywallTemplate.horizontal,
     PaywallChannel channel = PaywallChannel.overseas,
     PaywallStrings? strings,
     PaywallTheme theme = const PaywallTheme(),
@@ -132,11 +169,11 @@ class PaywallController extends ChangeNotifier {
 enum PlanBillingType { autoRenewable, nonRenewing, lifetime, consumable }
 
 enum PaywallTemplate {
-  classic, timeline, consumable, singlePurchase, comparison;
+  classic, timeline, consumable, singlePurchase, comparison, horizontal;
   static PaywallTemplate fromString(String? value, {PaywallTemplate fallback = PaywallTemplate.classic});
 }
 
-enum PaywallPresentation { auto, fullScreen, bottomSheet }
+enum PaywallPresentation { auto, fullScreen, bottomSheet, dialog }
 enum PaywallChannel { overseas, domestic } // domestic 预留
 
 class PaywallPlan {

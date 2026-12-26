@@ -69,18 +69,28 @@ class UserData with _$UserData {
     return validPros.isEmpty ? null : validPros.first.expireAt;
   }
 
-  /// 便捷属性：当前标准积分余额
+  /// 便捷属性：当前有效标准积分余额（过滤非 active 或已过期权益）
   int get pointsBalance {
+    final now = DateTime.now();
     final pointEnt = entitlements.where(
-      (e) => e.type == 'points' && e.code == 'standard_point',
+      (e) =>
+          e.type == 'points' &&
+          e.code == 'standard_point' &&
+          e.status == 'active' &&
+          (e.expireAt == null || e.expireAt!.isAfter(now)),
     );
     return pointEnt.isEmpty ? 0 : pointEnt.first.balance.toInt();
   }
 
-  /// 便捷方法：获取指定资产/额度的余额
+  /// 便捷方法：获取指定有效且未过期资产/额度的余额
   double getBalance(String code, {String type = 'quota'}) {
+    final now = DateTime.now();
     final matched = entitlements.where(
-      (e) => e.type == type && e.code == code && e.status == 'active',
+      (e) =>
+          e.type == type &&
+          e.code == code &&
+          e.status == 'active' &&
+          (e.expireAt == null || e.expireAt!.isAfter(now)),
     );
     return matched.isEmpty ? 0.0 : matched.first.balance;
   }

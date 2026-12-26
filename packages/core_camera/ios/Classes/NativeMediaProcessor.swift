@@ -5,7 +5,11 @@ import CoreImage
 /// 原生后台媒体加工引擎（运行在独立 IO 队列）。
 /// 负责方向矫正、画幅裁剪、双尺寸缩放与自定义图片水印合成。
 final class NativeMediaProcessor {
-    private static let watermarkCache = NSCache<NSString, UIImage>()
+    private static let watermarkCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 8
+        return cache
+    }()
     private static let ciContext = CIContext(options: nil)
 
     static func processPixelBuffer(
@@ -80,10 +84,12 @@ final class NativeMediaProcessor {
         let mainUrl = tempDir.appendingPathComponent("CAP_\(UUID().uuidString).jpg")
         try mainData.write(to: mainUrl)
 
+        let outWidth = mainImage.cgImage?.width ?? Int(round(mainImage.size.width * mainImage.scale))
+        let outHeight = mainImage.cgImage?.height ?? Int(round(mainImage.size.height * mainImage.scale))
         var result: [String: Any] = [
             "mainPath": mainUrl.path,
-            "width": Int(mainImage.size.width),
-            "height": Int(mainImage.size.height)
+            "width": outWidth,
+            "height": outHeight
         ]
 
         if let thumb = thumbImage,
@@ -178,13 +184,16 @@ final class NativeMediaProcessor {
     }
 
     private static func cropSquare(_ image: UIImage) -> UIImage {
-        let size = min(image.size.width, image.size.height)
-        guard size > 0, (image.size.width != size || image.size.height != size) else { return image }
-        let x = (image.size.width - size) / 2.0
-        let y = (image.size.height - size) / 2.0
+        guard let cg = image.cgImage else { return image }
+        let width = cg.width
+        let height = cg.height
+        let size = min(width, height)
+        guard size > 0, (width != size || height != size) else { return image }
+        let x = (width - size) / 2
+        let y = (height - size) / 2
         let cropRect = CGRect(x: x, y: y, width: size, height: size)
-        guard let cg = image.cgImage?.cropping(to: cropRect) else { return image }
-        return UIImage(cgImage: cg, scale: 1.0, orientation: .up)
+        guard let cropped = cg.cropping(to: cropRect) else { return image }
+        return UIImage(cgImage: cropped, scale: 1.0, orientation: .up)
     }
 
     private static func resizeMaxSide(_ image: UIImage, maxSide: CGFloat) -> UIImage {

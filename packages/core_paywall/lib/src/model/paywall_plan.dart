@@ -68,7 +68,15 @@ class PaywallLinks {
     this.onOpenTerms,
     this.onOpenPrivacy,
     this.onOpenUrl,
-  });
+  }) : assert(
+          (termsUrl == null || onOpenTerms != null || onOpenUrl != null) &&
+              (privacyUrl == null ||
+                  onOpenPrivacy != null ||
+                  onOpenUrl != null),
+          'PaywallLinks: when termsUrl or privacyUrl is provided without '
+          'onOpenTerms/onOpenPrivacy, onOpenUrl must also be supplied so '
+          'legal links are not silently hidden (App Store 3.1.2(c)).',
+        );
 }
 
 /// 退出挽留弹窗配置（仅在全屏页未购买关闭时触发，最多拦截 1 次）。

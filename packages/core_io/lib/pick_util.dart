@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart' hide PickedFile;
 import 'package:mime/mime.dart';
@@ -66,7 +67,30 @@ class PickUtil {
     double? maxHeight,
     int? imageQuality,
   }) async {
+    if (limit != null && limit < 1) {
+      return const IOResult.failure(
+        errorMessage: 'limit must be >= 1',
+      );
+    }
     try {
+      // image_picker 原生要求 limit >= 2；limit == 1 时退化为单图选取
+      if (limit == 1) {
+        final single = await pickImage(
+          maxWidth: maxWidth,
+          maxHeight: maxHeight,
+          imageQuality: imageQuality,
+        );
+        if (single.isSuccess && single.data != null) {
+          return IOResult.success([single.data!]);
+        }
+        if (single.isCancelled) return const IOResult.cancelled();
+        return IOResult.failure(
+          errorMessage: single.errorMessage ?? 'Failed to pick image',
+          errorType: single.errorType,
+          rawError: single.rawError,
+        );
+      }
+
       final xFiles = await _imagePicker.pickMultiImage(
         limit: limit,
         maxWidth: maxWidth,
@@ -78,13 +102,20 @@ class PickUtil {
         return const IOResult.cancelled();
       }
 
+      final capped = limit != null && xFiles.length > limit
+          ? xFiles.take(limit)
+          : xFiles;
       final list = <PickedFile>[];
-      for (final xf in xFiles) {
+      for (final xf in capped) {
         list.add(await _fromXFile(xf));
       }
       return IOResult.success(list);
     } on PlatformException catch (e) {
       return _handlePlatformException(e);
+    } on MissingPluginException catch (e) {
+      return _handleUnsupported(e);
+    } on UnsupportedError catch (e) {
+      return _handleUnsupported(e);
     } catch (e) {
       return IOResult.failure(
         errorMessage: 'Failed to pick multiple images: $e',
@@ -143,6 +174,12 @@ class PickUtil {
     double? maxHeight,
     int? imageQuality,
   }) async {
+    if (!_imagePicker.supportsImageSource(ImageSource.camera)) {
+      return const IOResult.failure(
+        errorMessage: 'Camera capture is not supported on this platform.',
+        errorType: IOErrorType.unsupported,
+      );
+    }
     try {
       final xFile = await _imagePicker.pickImage(
         source: ImageSource.camera,
@@ -161,6 +198,10 @@ class PickUtil {
       return IOResult.success(picked);
     } on PlatformException catch (e) {
       return _handlePlatformException(e);
+    } on MissingPluginException catch (e) {
+      return _handleUnsupported(e);
+    } on UnsupportedError catch (e) {
+      return _handleUnsupported(e);
     } catch (e) {
       return IOResult.failure(
         errorMessage: 'Failed to take photo with camera: $e',
@@ -177,6 +218,12 @@ class PickUtil {
     bool preferFrontCamera = false,
     Duration? maxDuration,
   }) async {
+    if (!_imagePicker.supportsImageSource(ImageSource.camera)) {
+      return const IOResult.failure(
+        errorMessage: 'Camera video recording is not supported on this platform.',
+        errorType: IOErrorType.unsupported,
+      );
+    }
     try {
       final xFile = await _imagePicker.pickVideo(
         source: ImageSource.camera,
@@ -193,6 +240,10 @@ class PickUtil {
       return IOResult.success(picked);
     } on PlatformException catch (e) {
       return _handlePlatformException(e);
+    } on MissingPluginException catch (e) {
+      return _handleUnsupported(e);
+    } on UnsupportedError catch (e) {
+      return _handleUnsupported(e);
     } catch (e) {
       return IOResult.failure(
         errorMessage: 'Failed to record video with camera: $e',
@@ -287,8 +338,14 @@ class PickUtil {
 
   /// 选取本地文件夹目录路径。
   ///
-  /// 仅桌面端（macOS/Windows/Linux）和 Android 支持；Web 端和 iOS 由于沙盒限制不支持，将返回 null。
+  /// 支持桌面端（macOS/Windows/Linux）、Android 与 iOS；Web 端由于浏览器沙盒限制不支持，返回 [IOErrorType.unsupported]。
   static Future<IOResult<String>> pickDirectory() async {
+    if (kIsWeb) {
+      return const IOResult.failure(
+        errorMessage: 'Directory picking is not supported on Web.',
+        errorType: IOErrorType.unsupported,
+      );
+    }
     try {
       final selectedUri = await FilePicker.pickDirectory();
       if (selectedUri == null) {
@@ -303,9 +360,35 @@ class PickUtil {
       return IOResult.success(selectedDirectory);
     } on PlatformException catch (e) {
       return _handlePlatformException(e);
+    } on MissingPluginException catch (e) {
+      return _handleUnsupported(e);
+    } on UnsupportedError catch (e) {
+      return _handleUnsupported(e);
     } catch (e) {
       return IOResult.failure(
         errorMessage: 'Failed to pick directory: $e',
+        rawError: e,
+      );
+    }
+  }
+
+  /// 清理移动端文件选择器产生的临时缓存文件（iOS/Android 推荐在业务消费完大文件后调用）。
+  static Future<IOResult<void>> clearTemporaryFiles() async {
+    if (kIsWeb) {
+      return const IOResult.success(null);
+    }
+    try {
+      await FilePicker.clearTemporaryFiles();
+      return const IOResult.success(null);
+    } on PlatformException catch (e) {
+      return _handlePlatformException(e);
+    } on MissingPluginException catch (e) {
+      return _handleUnsupported(e);
+    } on UnsupportedError catch (e) {
+      return _handleUnsupported(e);
+    } catch (e) {
+      return IOResult.failure(
+        errorMessage: 'Failed to clear temporary files: $e',
         rawError: e,
       );
     }
@@ -325,7 +408,8 @@ class PickUtil {
       name: xFile.name,
       size: length,
       extension: ext,
-      path: xFile.path.isNotEmpty ? xFile.path : null,
+      // Web 端 XFile.path 为 blob: URL，不是物理路径，必须置空以保持契约一致
+      path: kIsWeb ? null : (xFile.path.isNotEmpty ? xFile.path : null),
       mimeType: mime,
       bytesLoader: () => xFile.readAsBytes(),
       streamLoader: ([int? start, int? end]) => xFile.openRead(start, end),
@@ -339,22 +423,37 @@ class PickUtil {
     required bool allowMultiple,
     int? limit,
   }) async {
+    if (limit != null && limit < 1) {
+      return const IOResult.failure(
+        errorMessage: 'limit must be >= 1',
+      );
+    }
     try {
-      // 规范化后缀列表（去除点，小写）
+      // 规范化后缀列表（去首尾空白、仅去前导点、小写并过滤空项）
       final normalizedExtensions = allowedExtensions
-          ?.map((e) => e.replaceAll('.', '').toLowerCase())
+          ?.map((e) => e.trim().replaceFirst(RegExp(r'^\.+'), '').toLowerCase())
+          .where((e) => e.isNotEmpty)
           .toList();
+
+      final effectiveExtensions =
+          (normalizedExtensions != null && normalizedExtensions.isNotEmpty)
+              ? normalizedExtensions
+              : null;
+      final effectiveType =
+          (type == FileType.custom && effectiveExtensions == null)
+              ? FileType.any
+              : type;
 
       final List<PlatformFile> pickedFiles;
       if (allowMultiple) {
         pickedFiles = await FilePicker.pickFiles(
-          type: type,
-          allowedExtensions: normalizedExtensions,
+          type: effectiveType,
+          allowedExtensions: effectiveExtensions,
         );
       } else {
         final single = await FilePicker.pickFile(
-          type: type,
-          allowedExtensions: normalizedExtensions,
+          type: effectiveType,
+          allowedExtensions: effectiveExtensions,
         );
         pickedFiles = single != null ? [single] : const [];
       }
@@ -376,7 +475,7 @@ class PickUtil {
             name: pf.name,
             size: size,
             extension: ext,
-            path: pf.path,
+            path: kIsWeb ? null : pf.path,
             mimeType: mime,
             bytesLoader: () => pf.readAsBytes(),
             streamLoader: ([int? start, int? end]) {
@@ -392,6 +491,10 @@ class PickUtil {
       return IOResult.success(files);
     } on PlatformException catch (e) {
       return _handlePlatformException(e);
+    } on MissingPluginException catch (e) {
+      return _handleUnsupported(e);
+    } on UnsupportedError catch (e) {
+      return _handleUnsupported(e);
     } catch (e) {
       return IOResult.failure(
         errorMessage: 'Failed to pick files: $e',
@@ -402,10 +505,19 @@ class PickUtil {
 
   static String _extractExtension(String fileName) {
     final dotIndex = fileName.lastIndexOf('.');
-    if (dotIndex != -1 && dotIndex < fileName.length - 1) {
+    // 排除隐藏文件（如 .gitignore / .env）
+    if (dotIndex > 0 && dotIndex < fileName.length - 1) {
       return fileName.substring(dotIndex + 1).toLowerCase();
     }
     return '';
+  }
+
+  static IOResult<T> _handleUnsupported<T>(Object e) {
+    return IOResult.failure(
+      errorMessage: 'Operation not supported on this platform: $e',
+      errorType: IOErrorType.unsupported,
+      rawError: e,
+    );
   }
 
   static IOResult<T> _handlePlatformException<T>(PlatformException e) {

@@ -199,6 +199,8 @@ class Paywall {
     );
 
     PaywallResult? result;
+    var hostMounted = false;
+    void markHostMounted() => hostMounted = true;
     try {
       if (isDialog) {
         result = await showGeneralDialog<PaywallResult>(
@@ -230,6 +232,8 @@ class Paywall {
                     currentBalanceText: currentBalanceText,
                     heroBuilder: heroBuilder,
                     contentBuilder: contentBuilder,
+                    isFullScreen: false,
+                    onMounted: markHostMounted,
                   ),
                 ),
               ),
@@ -240,6 +244,8 @@ class Paywall {
         result = await showModalBottomSheet<PaywallResult>(
           context: context,
           isScrollControlled: true,
+          enableDrag: false,
+          isDismissible: false,
           backgroundColor: theme.resolveBackground(context),
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -252,6 +258,8 @@ class Paywall {
             currentBalanceText: currentBalanceText,
             heroBuilder: heroBuilder,
             contentBuilder: contentBuilder,
+            isFullScreen: false,
+            onMounted: markHostMounted,
           ),
         );
       } else {
@@ -267,12 +275,21 @@ class Paywall {
                 currentBalanceText: currentBalanceText,
                 heroBuilder: heroBuilder,
                 contentBuilder: contentBuilder,
+                isFullScreen: true,
+                onMounted: markHostMounted,
               ),
             ),
           ),
         );
       }
-    } finally {
+    } catch (_) {
+      if (!hostMounted) {
+        controller.dispose();
+      }
+      rethrow;
+    }
+
+    if (!hostMounted) {
       controller.dispose();
     }
 
@@ -288,6 +305,8 @@ class _PaywallHost extends StatefulWidget {
   final String? currentBalanceText;
   final WidgetBuilder? heroBuilder;
   final WidgetBuilder? contentBuilder;
+  final bool isFullScreen;
+  final VoidCallback onMounted;
 
   const _PaywallHost({
     required this.controller,
@@ -297,6 +316,8 @@ class _PaywallHost extends StatefulWidget {
     this.currentBalanceText,
     this.heroBuilder,
     this.contentBuilder,
+    required this.isFullScreen,
+    required this.onMounted,
   });
 
   @override
@@ -304,49 +325,81 @@ class _PaywallHost extends StatefulWidget {
 }
 
 class _PaywallHostState extends State<_PaywallHost> {
+  bool _isClosing = false;
+  bool _isRetentionOpen = false;
+  bool _dismissedEmitted = false;
+
   @override
   void initState() {
     super.initState();
+    widget.onMounted();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.controller.notifyShown();
     });
   }
 
+  @override
+  void dispose() {
+    widget.controller.dispose();
+    super.dispose();
+  }
+
   Future<void> _handlePurchase({PaywallPlan? overridePlan}) async {
+    if (_isClosing) return;
     final result = await widget.controller.purchase(overridePlan: overridePlan);
-    if (result != null && mounted) {
+    if (result != null && mounted && !_isClosing) {
+      _isClosing = true;
       Navigator.of(context).pop(result);
     }
   }
 
   Future<void> _handleRestore() async {
+    if (_isClosing) return;
     final result = await widget.controller.restore();
-    if (result != null && mounted) {
+    if (result != null && mounted && !_isClosing) {
+      _isClosing = true;
       Navigator.of(context).pop(result);
     }
   }
 
   Future<void> _handleClose() async {
     final ctrl = widget.controller;
-    if (ctrl.isBusy) return;
+    if (ctrl.isBusy || _isClosing || _isRetentionOpen) return;
 
     if (ctrl.canTriggerRetention) {
+      _isRetentionOpen = true;
       ctrl.markRetentionShown();
-      final accepted = await PaywallRetentionDialog.show(
-        context,
-        config: ctrl.retentionConfig!,
-        theme: widget.theme,
-      );
+      final offerPlan = ctrl.retentionConfig!.offerPlan;
+      final disclaimer = offerPlan != null
+          ? ctrl.disclaimerForPlan(offerPlan)
+          : (ctrl.selectedPlan != null
+              ? ctrl.disclaimerForPlan(ctrl.selectedPlan)
+              : null);
+      bool accepted = false;
+      try {
+        accepted = await PaywallRetentionDialog.show(
+          context,
+          config: ctrl.retentionConfig!,
+          theme: widget.theme,
+          disclaimer: disclaimer,
+        );
+      } finally {
+        _isRetentionOpen = false;
+      }
       if (!mounted) return;
       if (accepted) {
-        final offerPlan = ctrl.retentionConfig!.offerPlan;
         ctrl.notifyRetentionAccepted(offerPlan);
         await _handlePurchase(overridePlan: offerPlan);
         return;
       }
     }
 
-    ctrl.notifyDismissed();
+    if (_isClosing) return;
+    _isClosing = true;
+    if (!_dismissedEmitted) {
+      _dismissedEmitted = true;
+      ctrl.notifyDismissed();
+    }
     if (mounted) {
       Navigator.of(context).pop(
         const PaywallResult(outcome: PaywallOutcome.dismissed),
@@ -416,8 +469,10 @@ class _PaywallHostState extends State<_PaywallHost> {
                 links: widget.links,
                 currentBalanceText: widget.currentBalanceText,
                 heroBuilder: widget.heroBuilder,
+                isFullScreen: widget.isFullScreen,
                 onClose: _handleClose,
                 onPurchase: _handlePurchase,
+                onRestore: _handleRestore,
               );
             case PaywallTemplate.singlePurchase:
               return SinglePurchaseSheetView(
@@ -426,6 +481,7 @@ class _PaywallHostState extends State<_PaywallHost> {
                 links: widget.links,
                 heroBuilder: widget.heroBuilder,
                 contentBuilder: widget.contentBuilder,
+                isFullScreen: widget.isFullScreen,
                 onClose: _handleClose,
                 onPurchase: _handlePurchase,
                 onRestore: _handleRestore,

@@ -11,10 +11,15 @@ class PaywallErrorLocalizer {
     String rawMessage, {
     Locale? locale,
     bool isRestore = false,
+    bool isLoadError = false,
   }) {
     final trimmed = rawMessage.trim();
     if (trimmed.isEmpty) {
-      return _fallback(isZh: _isZh(locale), isRestore: isRestore);
+      return _fallback(
+        isZh: _isZh(locale),
+        isRestore: isRestore,
+        isLoadError: isLoadError,
+      );
     }
 
     final isZh = _isZh(locale);
@@ -104,13 +109,22 @@ class PaywallErrorLocalizer {
     }
 
     // 9. 默认兜底（过滤冗长英文/技术异常栈）
-    return _fallback(isZh: isZh, isRestore: isRestore);
+    return _fallback(isZh: isZh, isRestore: isRestore, isLoadError: isLoadError);
   }
 
   static bool _isZh(Locale? locale) =>
       locale?.languageCode.toLowerCase().startsWith('zh') ?? false;
 
-  static String _fallback({required bool isZh, required bool isRestore}) {
+  static String _fallback({
+    required bool isZh,
+    required bool isRestore,
+    required bool isLoadError,
+  }) {
+    if (isLoadError) {
+      return isZh
+          ? '加载商品方案失败，请稍后重试'
+          : 'Failed to load plans. Please try again.';
+    }
     if (isRestore) {
       return isZh ? '恢复购买失败，请稍后重试' : 'Restore failed. Please try again.';
     }

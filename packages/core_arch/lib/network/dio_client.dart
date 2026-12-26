@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import '../mvvm/result.dart';
 
 /// 工业级 Dio 封装客户端
 class DioClient {
   final Dio dio;
 
-  /// 最近一次触发 401 回调的时间戳（用于平息并发 401 导致的重复跳转风暴）
-  static DateTime? _lastUnauthorizedTime;
+  /// 最近一次触发 401 回调的时间戳（实例级，用于平息并发 401 导致的重复跳转风暴）
   static const Duration _unauthorizedThrottle = Duration(seconds: 2);
 
   DioClient._(this.dio);
@@ -23,11 +23,14 @@ class DioClient {
     void Function()? onUnauthorized,
     List<Interceptor>? interceptors,
   }) {
+    DateTime? lastUnauthorizedTime;
+
     final baseOptions = BaseOptions(
       baseUrl: baseUrl,
       connectTimeout: connectTimeout,
       receiveTimeout: receiveTimeout,
-      sendTimeout: sendTimeout,
+      // Web 端对无请求体请求设置 sendTimeout 会触发警告并增加不必要的 CORS 预检
+      sendTimeout: kIsWeb ? null : sendTimeout,
       responseType: ResponseType.json,
       headers: <String, dynamic>{
         'Accept': 'application/json',
@@ -40,16 +43,28 @@ class DioClient {
     dioInstance.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          if (headerProvider != null) {
-            final customHeaders = headerProvider();
-            options.headers.addAll(customHeaders);
-          }
-
-          if (tokenProvider != null) {
-            final token = await tokenProvider();
-            if (token != null && token.isNotEmpty) {
-              options.headers['Authorization'] = 'Bearer $token';
+          try {
+            if (headerProvider != null) {
+              final customHeaders = headerProvider();
+              options.headers.addAll(customHeaders);
             }
+
+            if (tokenProvider != null) {
+              final token = await tokenProvider();
+              if (token != null && token.isNotEmpty) {
+                options.headers['Authorization'] = 'Bearer $token';
+              }
+            }
+          } catch (error) {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                error: error,
+                type: DioExceptionType.unknown,
+                message: 'Failed to prepare request headers: $error',
+              ),
+            );
+            return;
           }
 
           handler.next(options);
@@ -57,9 +72,9 @@ class DioClient {
         onError: (DioException error, handler) async {
           if (error.response?.statusCode == 401 && onUnauthorized != null) {
             final now = DateTime.now();
-            final lastTime = _lastUnauthorizedTime;
-            if (lastTime == null || now.difference(lastTime) > _unauthorizedThrottle) {
-              _lastUnauthorizedTime = now;
+            if (lastUnauthorizedTime == null ||
+                now.difference(lastUnauthorizedTime!) > _unauthorizedThrottle) {
+              lastUnauthorizedTime = now;
               onUnauthorized();
             }
           }
@@ -103,11 +118,13 @@ class DioClient {
     String? serverMessage;
     String? serverCode;
 
-    if (responseData is Map<String, dynamic>) {
-      serverMessage = responseData['message'] as String? ??
-          responseData['msg'] as String? ??
-          responseData['error'] as String?;
-      serverCode = responseData['code']?.toString();
+    if (responseData is Map) {
+      serverMessage = _extractErrorMessage(responseData['message']) ??
+          _extractErrorMessage(responseData['msg']) ??
+          _extractErrorMessage(responseData['error']);
+      final dynamic nestedError = responseData['error'];
+      serverCode = responseData['code']?.toString() ??
+          (nestedError is Map ? nestedError['code']?.toString() : null);
     }
 
     switch (error.type) {
@@ -159,6 +176,27 @@ class DioClient {
           originalError: error,
         );
     }
+  }
+
+  static String? _extractErrorMessage(Object? value) {
+    if (value == null) return null;
+    if (value is String) {
+      final trimmed = value.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+    if (value is List) {
+      final parts = value
+          .map(_extractErrorMessage)
+          .whereType<String>()
+          .toList();
+      return parts.isEmpty ? null : parts.join('; ');
+    }
+    if (value is Map) {
+      return _extractErrorMessage(value['message']) ??
+          _extractErrorMessage(value['msg']) ??
+          _extractErrorMessage(value['error_description']);
+    }
+    return null;
   }
 
   static String _getHttpErrorMessage(int? statusCode) {

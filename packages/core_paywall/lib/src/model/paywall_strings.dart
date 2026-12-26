@@ -81,7 +81,7 @@ class PaywallStrings {
       autoRenewPriceDisclaimerTemplate:
           'Billed {price}. Subscription automatically renews unless canceled at least 24 hours before the end of the current period.',
       trialDisclaimerTemplate:
-          'Free for {days} days, then {price}. Cancel anytime in store settings.',
+          'Free for {days} days, then {price}. Subscription automatically renews unless canceled at least 24 hours before the end of the trial or current period.',
       nonRenewingDisclaimer:
           'One-time purchase for the selected duration. Does not auto-renew.',
       lifetimeDisclaimer:
@@ -89,7 +89,8 @@ class PaywallStrings {
       consumableDisclaimer:
           'One-time consumable purchase. Delivered immediately with no recurring charge.',
       timelineStep1Title: 'Today: Instant Full Access',
-      timelineStep1Subtitle: 'Unlock all Pro features immediately at \$0.',
+      timelineStep1Subtitle:
+          'Unlock all Pro features immediately at no cost today.',
       timelineStep2Title: 'Before Renewal: Reminder',
       timelineStep2Subtitle: 'Cancel anytime in settings before trial ends.',
       timelineStep3Title: 'After Trial: Subscription Begins',

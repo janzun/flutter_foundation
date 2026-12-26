@@ -8,6 +8,40 @@ import 'path_util.dart';
 class FileUtil {
   FileUtil._();
 
+  static int _tempSeq = 0;
+
+  static String _uniqueTempPath(String basePath, String suffix) {
+    return '$basePath.${DateTime.now().microsecondsSinceEpoch}.${_tempSeq++}.$suffix';
+  }
+
+  /// 安全将临时文件移动至目标路径（支持跨文件系统 EXDEV 降级，全程不预先删除旧目标文件）
+  static Future<File> _moveFileSafely(File tempFile, String targetPath) async {
+    final targetFile = File(targetPath);
+    await createDirIfNotExists(targetFile.parent.path);
+    try {
+      return await tempFile.rename(targetPath);
+    } on FileSystemException {
+      // 跨盘符/跨挂载点 (EXDEV)：先拷贝到目标同目录的唯一临时文件，再同盘原子替换
+      final stagedPath = _uniqueTempPath(targetPath, 'stage_tmp');
+      final stagedFile = File(stagedPath);
+      try {
+        await tempFile.copy(stagedPath);
+        final result = await stagedFile.rename(targetPath);
+        try {
+          if (tempFile.existsSync()) await tempFile.delete();
+        } catch (_) {}
+        return result;
+      } catch (_) {
+        if (stagedFile.existsSync()) {
+          try {
+            await stagedFile.delete();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    }
+  }
+
   // === 1. 目录创建与安全定位 ===
 
   /// 检查并递归创建目录（若已存在则直接返回，杜绝抛 PathNotFoundException）
@@ -56,17 +90,11 @@ class FileUtil {
       return await targetFile.writeAsBytes(bytes, flush: true);
     }
 
-    final tempFilePath = '$filePath.file_tmp';
+    final tempFilePath = _uniqueTempPath(filePath, 'file_tmp');
     final tempFile = File(tempFilePath);
-    if (tempFile.existsSync()) {
-      await tempFile.delete();
-    }
 
     try {
       await tempFile.writeAsBytes(bytes, flush: true);
-      if (targetFile.existsSync()) {
-        await targetFile.delete();
-      }
       return await tempFile.rename(filePath);
     } catch (e) {
       if (tempFile.existsSync()) {
@@ -95,17 +123,11 @@ class FileUtil {
       return await targetFile.writeAsString(content, flush: true);
     }
 
-    final tempFilePath = '$filePath.file_tmp';
+    final tempFilePath = _uniqueTempPath(filePath, 'file_tmp');
     final tempFile = File(tempFilePath);
-    if (tempFile.existsSync()) {
-      await tempFile.delete();
-    }
 
     try {
       await tempFile.writeAsString(content, flush: true);
-      if (targetFile.existsSync()) {
-        await targetFile.delete();
-      }
       return await tempFile.rename(filePath);
     } catch (e) {
       if (tempFile.existsSync()) {
@@ -257,16 +279,14 @@ class FileUtil {
     final targetFile = File(targetZipPath);
     await createDirIfNotExists(targetFile.parent.path);
 
-    // 采用独立系统临时文件，写完后原子重命名，防止写入中断损坏
+    // 采用独立系统临时文件，写完后安全原子替换（支持跨文件系统降级），防止写入中断损坏
     final tempZipFile = File(
-      '${Directory.systemTemp.path}/zip_files_tmp_${DateTime.now().microsecondsSinceEpoch}.zip',
+      _uniqueTempPath('${Directory.systemTemp.path}/zip_files', 'zip'),
     );
-    if (tempZipFile.existsSync()) {
-      await tempZipFile.delete();
-    }
 
     final encoder = ZipFileEncoder();
     encoder.create(tempZipFile.path);
+    var encoderClosed = false;
 
     try {
       for (final file in files) {
@@ -275,12 +295,15 @@ class FileUtil {
         await encoder.addFile(file, nameInZip);
       }
       await encoder.close();
+      encoderClosed = true;
 
-      if (targetFile.existsSync()) {
-        await targetFile.delete();
-      }
-      return await tempZipFile.rename(targetZipPath);
+      return await _moveFileSafely(tempZipFile, targetZipPath);
     } catch (e) {
+      if (!encoderClosed) {
+        try {
+          await encoder.close();
+        } catch (_) {}
+      }
       if (tempZipFile.existsSync()) {
         try {
           await tempZipFile.delete();
@@ -303,16 +326,14 @@ class FileUtil {
     await createDirIfNotExists(targetFile.parent.path);
 
     // 若目标 zip 位于待压缩的 sourceDir 内部，为防止将正在写入的临时文件自身编入压缩包造成死循环或冲突，
-    // 将临时文件放置在系统临时目录中，写完后再原子重命名/移动到目标路径
+    // 将临时文件放置在系统临时目录中，写完后再安全原子移动到目标路径
     final tempZipFile = File(
-      '${Directory.systemTemp.path}/zip_tmp_${DateTime.now().microsecondsSinceEpoch}.zip',
+      _uniqueTempPath('${Directory.systemTemp.path}/zip_dir', 'zip'),
     );
-    if (tempZipFile.existsSync()) {
-      await tempZipFile.delete();
-    }
 
     final encoder = ZipFileEncoder();
     encoder.create(tempZipFile.path);
+    var encoderClosed = false;
 
     try {
       final canonicalTarget = targetFile.existsSync()
@@ -331,12 +352,15 @@ class FileUtil {
         },
       );
       await encoder.close();
+      encoderClosed = true;
 
-      if (targetFile.existsSync()) {
-        await targetFile.delete();
-      }
-      return await tempZipFile.rename(targetZipPath);
+      return await _moveFileSafely(tempZipFile, targetZipPath);
     } catch (e) {
+      if (!encoderClosed) {
+        try {
+          await encoder.close();
+        } catch (_) {}
+      }
       if (tempZipFile.existsSync()) {
         try {
           await tempZipFile.delete();
@@ -346,10 +370,12 @@ class FileUtil {
     }
   }
 
-  /// 解压 .zip 文件到指定目录（内置严格的 Zip Slip 路径穿越防御）
+  /// 解压 .zip 文件到指定目录（流式解压 + 严格 Zip Slip / 软链 / Zip Bomb 防御）
   static Future<Directory> unzipFile({
     required File zipFile,
     required String targetDirPath,
+    int maxTotalBytes = 512 * 1024 * 1024,
+    int maxFileCount = 10000,
   }) async {
     if (!zipFile.existsSync()) {
       throw FileSystemException('待解压的 Zip 文件不存在', zipFile.path);
@@ -357,36 +383,113 @@ class FileUtil {
 
     final targetDir = await createDirIfNotExists(targetDirPath);
     final targetCanonical = targetDir.resolveSymbolicLinksSync();
+    final targetPrefix = targetCanonical.endsWith(Platform.pathSeparator)
+        ? targetCanonical
+        : '$targetCanonical${Platform.pathSeparator}';
 
-    final bytes = await zipFile.readAsBytes();
-    final archive = ZipDecoder().decodeBytes(bytes);
+    final inputStream = InputFileStream(zipFile.path);
+    Archive? archive;
+    try {
+      archive = ZipDecoder().decodeStream(inputStream);
 
-    for (final file in archive) {
-      final filename = file.name;
-      // 规范化路径分隔符防注入
-      final normalized = filename.replaceAll('\\', '/');
-      if (normalized.contains('../') || normalized.startsWith('/')) {
-        continue;
+      var fileCount = 0;
+      var totalExtractedBytes = 0;
+
+      for (final file in archive) {
+        // 严禁解压符号链接，彻底杜绝软链穿透攻击
+        if (file.isSymbolicLink) continue;
+
+        final normalized = file.name.replaceAll('\\', '/');
+        if (normalized.isEmpty ||
+            normalized.startsWith('/') ||
+            normalized.contains(':')) {
+          continue;
+        }
+
+        final segments = normalized.split('/').where((s) => s.isNotEmpty).toList();
+        if (segments.isEmpty || segments.any((s) => s == '.' || s == '..')) {
+          continue;
+        }
+
+        final outPath =
+            '$targetCanonical${Platform.pathSeparator}${segments.join(Platform.pathSeparator)}';
+
+        // 校验最深已存在祖先目录的规范化路径，严防前缀绕过与预置软链穿越
+        var checkDir = File(outPath).parent;
+        while (!checkDir.existsSync()) {
+          final parent = checkDir.parent;
+          if (parent.path == checkDir.path) break;
+          checkDir = parent;
+        }
+        final ancestorCanonical = checkDir.resolveSymbolicLinksSync();
+        if (ancestorCanonical != targetCanonical &&
+            !ancestorCanonical.startsWith(targetPrefix)) {
+          continue;
+        }
+
+        // 校验中间路径组件及目标本身不得为已存在的符号链接
+        var currentPath = targetCanonical;
+        var hasSymlinkComponent = false;
+        for (final seg in segments) {
+          currentPath = '$currentPath${Platform.pathSeparator}$seg';
+          if (Link(currentPath).existsSync()) {
+            hasSymlinkComponent = true;
+            break;
+          }
+        }
+        if (hasSymlinkComponent) continue;
+
+        if (file.isFile) {
+          fileCount++;
+          if (fileCount > maxFileCount) {
+            throw FileSystemException(
+              'Zip archive exceeds maximum file count ($maxFileCount)',
+              zipFile.path,
+            );
+          }
+
+          if (file.size < 0 || totalExtractedBytes + file.size > maxTotalBytes) {
+            throw FileSystemException(
+              'Zip archive exceeds maximum uncompressed size ($maxTotalBytes bytes)',
+              zipFile.path,
+            );
+          }
+
+          final outFile = File(outPath);
+          await createDirIfNotExists(outFile.parent.path);
+          final parentCanonical = outFile.parent.resolveSymbolicLinksSync();
+          if (parentCanonical != targetCanonical &&
+              !parentCanonical.startsWith(targetPrefix)) {
+            continue;
+          }
+
+          final output = OutputFileStream(outPath);
+          try {
+            file.writeContent(output, freeMemory: true);
+          } finally {
+            await output.close();
+          }
+
+          final writtenBytes = outFile.existsSync() ? outFile.lengthSync() : 0;
+          totalExtractedBytes += writtenBytes;
+          if (totalExtractedBytes > maxTotalBytes) {
+            try {
+              await outFile.delete();
+            } catch (_) {}
+            throw FileSystemException(
+              'Zip archive exceeds maximum uncompressed size ($maxTotalBytes bytes)',
+              zipFile.path,
+            );
+          }
+        } else {
+          await createDirIfNotExists(outPath);
+        }
       }
-
-      final outPath = '$targetCanonical/$normalized';
-      final outFile = File(outPath);
-
-      // 二次安全校验：确保目标文件绝对位于 targetDir 内部
-      final parentCanonical = outFile.parent.existsSync()
-          ? outFile.parent.resolveSymbolicLinksSync()
-          : outFile.parent.path;
-      if (!parentCanonical.startsWith(targetCanonical)) {
-        continue;
+    } finally {
+      if (archive != null) {
+        await archive.clear();
       }
-
-      if (file.isFile) {
-        await createDirIfNotExists(outFile.parent.path);
-        final data = file.content as List<int>;
-        await outFile.writeAsBytes(data, flush: true);
-      } else {
-        await createDirIfNotExists(outPath);
-      }
+      await inputStream.close();
     }
 
     return targetDir;

@@ -49,6 +49,18 @@ class PayResult with _$PayResult {
         errorMessage: 'User cancelled payment',
       );
 
+  factory PayResult.pending({
+    String? channelTransactionId,
+    String? productCode,
+    String? errorMessage,
+  }) =>
+      PayResult(
+        status: PayStatus.pending,
+        channelTransactionId: channelTransactionId,
+        productCode: productCode,
+        errorMessage: errorMessage ?? 'Payment is pending confirmation',
+      );
+
   factory PayResult.failed(String errorMessage, {String? productCode}) =>
       PayResult(
         status: PayStatus.failed,
@@ -58,4 +70,12 @@ class PayResult with _$PayResult {
 
   factory PayResult.fromJson(Map<String, dynamic> json) =>
       _$PayResultFromJson(json);
+}
+
+/// [PayResult] 状态便捷判断扩展（对齐 README 契约）
+extension PayResultStatusX on PayResult {
+  bool get isSuccess => status == PayStatus.success;
+  bool get isCancelled => status == PayStatus.cancelled;
+  bool get isPending => status == PayStatus.pending;
+  bool get isFailure => status == PayStatus.failed;
 }

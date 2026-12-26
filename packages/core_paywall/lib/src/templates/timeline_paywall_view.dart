@@ -37,7 +37,7 @@ class TimelinePaywallView extends StatelessWidget {
     final selected = controller.selectedPlan;
     final strings = controller.strings;
 
-    final showTimeline = selected == null || selected.hasTrial;
+    final showTimeline = selected != null && selected.hasTrial;
     final step3Subtitle = strings.timelineStep3SubtitleTemplate
         .replaceAll('{price}', selected?.localizedPrice ?? '');
 
@@ -171,29 +171,46 @@ class TimelinePaywallView extends StatelessWidget {
                                   if (controller.isLoadingPlans) ...[
                                     const SizedBox(height: 20),
                                     PaywallPlansSkeleton(theme: theme, count: 2),
-                                  ] else if (controller.plans.length > 1) ...[
+                                  ] else if (controller.plans.isEmpty) ...[
+                                    const SizedBox(height: 20),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 16,
+                                      ),
+                                      child: Text(
+                                        strings.emptyPlansText,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(color: secondaryColor),
+                                      ),
+                                    ),
+                                  ] else ...[
                                     const SizedBox(height: 20),
                                     if (controller.plans.length == 2)
-                                      Row(
-                                        children: controller.plans.map((plan) {
-                                          final isSelected =
-                                              selected?.id == plan.id;
-                                          return Expanded(
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 4,
+                                      IntrinsicHeight(
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children:
+                                              controller.plans.map((plan) {
+                                            final isSelected =
+                                                selected?.id == plan.id;
+                                            return Expanded(
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 4,
+                                                ),
+                                                child: _TimelinePlanChip(
+                                                  plan: plan,
+                                                  isSelected: isSelected,
+                                                  theme: theme,
+                                                  onTap: () => controller
+                                                      .selectPlan(plan),
+                                                ),
                                               ),
-                                              child: _TimelinePlanChip(
-                                                plan: plan,
-                                                isSelected: isSelected,
-                                                theme: theme,
-                                                onTap: () => controller
-                                                    .selectPlan(plan),
-                                              ),
-                                            ),
-                                          );
-                                        }).toList(),
+                                            );
+                                          }).toList(),
+                                        ),
                                       )
                                     else
                                       Column(
@@ -235,6 +252,7 @@ class TimelinePaywallView extends StatelessWidget {
                           PaywallErrorBanner(
                             message: controller.errorMessage,
                             isRestore: controller.isRestoreError,
+                            isLoadError: controller.isLoadError,
                           ),
                           PaywallCtaButton(
                             label: controller.resolvedCtaText,

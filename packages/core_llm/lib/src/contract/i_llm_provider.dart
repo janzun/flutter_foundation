@@ -10,4 +10,7 @@ abstract class ILlmProvider {
 
   /// Performs a streaming text generation request (returns tokens/chunks as text).
   Stream<String> generateStream(LlmRequest request);
+
+  /// Releases underlying HTTP client resources if owned by this provider.
+  void close({bool force = false}) {}
 }

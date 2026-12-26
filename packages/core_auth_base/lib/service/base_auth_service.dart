@@ -34,9 +34,13 @@ abstract class BaseAuthService {
   final StreamController<UserData?> _userDataController =
       StreamController<UserData?>.broadcast();
   UserData? _currentUser;
+  String? _currentSupabaseUid;
   StreamSubscription<AuthState>? _authSubscription;
   Future<AuthResult<UserData>>? _ongoingRetryRefresh;
+  Future<AuthResult<UserData>>? _inFlightSync;
   int _directAuthInProgressCount = 0;
+  int _syncEpoch = 0;
+  bool _isDisposed = false;
 
   BaseAuthService({
     required this.client,
@@ -47,7 +51,10 @@ abstract class BaseAuthService {
           appId: appId,
           debug: debug,
         ) {
-    _authSubscription = client.auth.onAuthStateChange.listen(_onAuthStateChanged);
+    _authSubscription = client.auth.onAuthStateChange.listen(
+      _onAuthStateChanged,
+      onError: _onAuthStateError,
+    );
   }
 
   /// 当前登录用户的全量业务档案 (内存只读快照，未登录为 null)
@@ -56,11 +63,32 @@ abstract class BaseAuthService {
   /// 用户业务数据响应式流
   Stream<UserData?> get userDataStream => _userDataController.stream;
 
+  /// 是否已释放
+  bool get isDisposed => _isDisposed;
+
+  void _emitUser(UserData? user, {String? supabaseUid}) {
+    if (_isDisposed || _userDataController.isClosed) return;
+    // 避免 signOut 等路径连续两次向流发射重复的 null
+    if (user == null && _currentUser == null && _currentSupabaseUid == null) {
+      return;
+    }
+    _currentUser = user;
+    _currentSupabaseUid = user == null ? null : supabaseUid;
+    _userDataController.add(user);
+  }
+
   /// 释放资源
   @mustCallSuper
   void dispose() {
+    if (_isDisposed) return;
+    _isDisposed = true;
+    _syncEpoch++;
+    _ongoingRetryRefresh = null;
     _authSubscription?.cancel();
-    _userDataController.close();
+    _authSubscription = null;
+    if (!_userDataController.isClosed) {
+      _userDataController.close();
+    }
   }
 
   // =========================================================================
@@ -74,7 +102,7 @@ abstract class BaseAuthService {
   Future<AuthResult<UserData>> restoreSession() async {
     final currentSupabaseUser = client.auth.currentUser;
     if (currentSupabaseUser != null) {
-      final pendingAnonUid = await consumePendingAnonymousUid();
+      final pendingAnonUid = await peekPendingAnonymousUid();
       return await syncAndEmit(previousAnonymousUid: pendingAnonUid);
     }
     return AuthResult.failure(AuthErrorCode.unauthorized, '当前未登录');
@@ -107,9 +135,19 @@ abstract class BaseAuthService {
         shouldCreateUser: true,
       );
       return AuthResult.success(null);
+    } on AuthRetryableFetchException catch (e, stack) {
+      debugPrint('BaseAuthService.sendEmailOtp network failure: $e\n$stack');
+      return AuthResult.failure(AuthErrorCode.internalError, '网络异常，发送验证码失败');
+    } on AuthException catch (e, stack) {
+      debugPrint('BaseAuthService.sendEmailOtp auth failure: ${e.message}\n$stack');
+      final status = int.tryParse(e.statusCode ?? '');
+      final code = (status != null && status >= 400 && status < 500)
+          ? AuthErrorCode.otpInvalid
+          : AuthErrorCode.internalError;
+      return AuthResult.failure(code, '发送验证码失败: ${e.message}');
     } catch (e, stack) {
-      debugPrint('BaseAuthService.sendEmailOtp(email: $email) failed: $e\n$stack');
-      return AuthResult.failure(AuthErrorCode.otpInvalid, '发送验证码失败: $e');
+      debugPrint('BaseAuthService.sendEmailOtp failed: $e\n$stack');
+      return AuthResult.failure(AuthErrorCode.internalError, '发送验证码失败: $e');
     }
   }
 
@@ -121,30 +159,43 @@ abstract class BaseAuthService {
     try {
       return await runDirectAuth(() async {
         final previousAnonUid = captureAnonymousUidIfAny();
+        if (previousAnonUid != null) {
+          await persistPendingAnonymousUid(previousAnonUid);
+        }
         final res = await client.auth.verifyOTP(
           email: email.trim(),
           token: token.trim(),
           type: OtpType.email,
         );
-        if (res.user == null && client.auth.currentUser == null) {
+        if (res.user == null) {
           return AuthResult.failure(AuthErrorCode.otpInvalid, '邮箱验证码校验失败');
         }
         return await syncAndEmit(previousAnonymousUid: previousAnonUid);
       });
-    } catch (e, stack) {
-      debugPrint('BaseAuthService.signInWithEmailOtp(email: $email) failed: $e\n$stack');
+    } on AuthRetryableFetchException catch (e, stack) {
+      debugPrint('BaseAuthService.signInWithEmailOtp network failure: $e\n$stack');
+      return AuthResult.failure(AuthErrorCode.internalError, '网络异常，请稍后重试');
+    } on AuthException catch (e, stack) {
+      debugPrint('BaseAuthService.signInWithEmailOtp auth failure: ${e.message}\n$stack');
+      final status = int.tryParse(e.statusCode ?? '');
+      if (status != null && status >= 500) {
+        return AuthResult.failure(AuthErrorCode.internalError, '服务暂时不可用，请稍后重试');
+      }
       return AuthResult.failure(AuthErrorCode.otpInvalid, '验证码错误或已过期');
+    } catch (e, stack) {
+      debugPrint('BaseAuthService.signInWithEmailOtp failed: $e\n$stack');
+      return AuthResult.failure(AuthErrorCode.internalError, '邮箱登录异常: $e');
     }
   }
 
   /// 主动刷新当前用户的业务档案、会员权益与积分余额
   Future<AuthResult<UserData>> refreshProfile() async {
     if (client.auth.currentUser == null) {
-      _currentUser = null;
-      _userDataController.add(null);
+      _emitUser(null);
       return AuthResult.failure(AuthErrorCode.unauthorized, '当前未登录');
     }
-    return await syncAndEmit();
+    final pendingAnonUid = await peekPendingAnonymousUid();
+    return await syncAndEmit(previousAnonymousUid: pendingAnonUid);
   }
 
   /// 带退避重试的档案刷新（用于支付或恢复购买后等待 Webhook 异步落库）
@@ -162,7 +213,9 @@ abstract class BaseAuthService {
     final existing = _ongoingRetryRefresh;
     if (existing != null) return existing;
 
-    final future = _runRefreshProfileWithRetry(delays);
+    final startEpoch = _syncEpoch;
+    final startUid = client.auth.currentUser?.id;
+    final future = _runRefreshProfileWithRetry(delays, startEpoch, startUid);
     _ongoingRetryRefresh = future;
     future.whenComplete(() {
       if (identical(_ongoingRetryRefresh, future)) {
@@ -172,21 +225,48 @@ abstract class BaseAuthService {
     return future;
   }
 
+  bool _isTerminalAuthError(int code) {
+    return code == AuthErrorCode.unauthorized ||
+        code == AuthErrorCode.userBlocked ||
+        code == AuthErrorCode.appNotFound;
+  }
+
   Future<AuthResult<UserData>> _runRefreshProfileWithRetry(
     List<Duration> delays,
+    int startEpoch,
+    String? startUid,
   ) async {
     final previousEntitlements = _currentUser?.entitlements;
     AuthResult<UserData> latestResult = await refreshProfile();
-    if (!latestResult.isSuccess ||
-        _hasEntitlementsChanged(previousEntitlements, latestResult.data?.entitlements)) {
+
+    bool shouldStop(AuthResult<UserData> res) {
+      if (_isDisposed ||
+          _syncEpoch != startEpoch ||
+          client.auth.currentUser?.id != startUid) {
+        return true;
+      }
+      if (res.isSuccess) {
+        return _hasEntitlementsChanged(
+          previousEntitlements,
+          res.data?.entitlements,
+        );
+      }
+      return _isTerminalAuthError(res.code);
+    }
+
+    if (shouldStop(latestResult)) {
       return latestResult;
     }
 
     for (final delay in delays) {
       await Future<void>.delayed(delay);
+      if (_isDisposed ||
+          _syncEpoch != startEpoch ||
+          client.auth.currentUser?.id != startUid) {
+        return AuthResult.failure(AuthErrorCode.unauthorized, '会话已变更，停止刷新');
+      }
       latestResult = await refreshProfile();
-      if (!latestResult.isSuccess ||
-          _hasEntitlementsChanged(previousEntitlements, latestResult.data?.entitlements)) {
+      if (shouldStop(latestResult)) {
         break;
       }
     }
@@ -199,21 +279,23 @@ abstract class BaseAuthService {
   ) {
     if (before == null || after == null) return before != after;
     if (before.length != after.length) return true;
-    for (var i = 0; i < before.length; i++) {
-      if (before[i] != after[i]) return true;
-    }
-    return false;
+    // 无序集合比对，避免 PostgreSQL jsonb_agg 行顺序变动误触发提前退出
+    final beforeSet = Set<EntitlementInfo>.from(before);
+    final afterSet = Set<EntitlementInfo>.from(after);
+    return beforeSet.length != afterSet.length || !beforeSet.containsAll(afterSet);
   }
 
   /// 退出当前登录态
   Future<void> signOut() async {
+    _syncEpoch++;
+    _ongoingRetryRefresh = null;
+    await persistPendingAnonymousUid(null);
     try {
       await client.auth.signOut();
     } catch (e, stack) {
       debugPrint('BaseAuthService.signOut failed: $e\n$stack');
     } finally {
-      _currentUser = null;
-      _userDataController.add(null);
+      _emitUser(null);
     }
   }
 
@@ -273,6 +355,19 @@ abstract class BaseAuthService {
     }
   }
 
+  /// 只读查询待迁移的匿名 UID（不立即清除，待迁移确认成功后再删除以防弱网丢权益）
+  @protected
+  Future<String?> peekPendingAnonymousUid() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final uid = prefs.getString(_pendingAnonymousUidKey);
+      return (uid != null && uid.isNotEmpty) ? uid : null;
+    } catch (e, stack) {
+      debugPrint('BaseAuthService.peekPendingAnonymousUid failed: $e\n$stack');
+      return null;
+    }
+  }
+
   /// 读取并清除跨页 OAuth 重定向前保存的匿名 UID
   @protected
   Future<String?> consumePendingAnonymousUid() async {
@@ -291,51 +386,139 @@ abstract class BaseAuthService {
 
   /// 同步数据库档案并触发 [userDataStream] 广播
   ///
-  /// 若传入了 [previousAnonymousUid] 且登录后的新账号 UID 与之不同，
-  /// 则在首次同步建档后自动调用 `migrate_anonymous_entitlements` 将匿名期持有的全量权益（会员、积分、次数等）合并至正式账号。
+  /// - 串行化并发同步请求，杜绝 Web OAuth 冷启动 `restoreSession` 与 `ReplaySubject(signedIn)` 竞态；
+  /// - 校验单调 `_syncEpoch` 与当前 Supabase UID，防止登出或切号后在途旧请求复活已登出用户；
+  /// - 仅在匿名权益迁移确认成功后才清除持久化待迁移 UID，并保留首次建档的 `isNewUser` 标记。
   @protected
   Future<AuthResult<UserData>> syncAndEmit({
     String? previousAnonymousUid,
   }) async {
+    if (_isDisposed) {
+      return AuthResult.failure(AuthErrorCode.unauthorized, '认证服务已释放');
+    }
+
+    // 复用在途同步避免并发争抢，除非调用方带来了新的待迁移匿名 UID
+    final existing = _inFlightSync;
+    if (existing != null &&
+        (previousAnonymousUid == null || previousAnonymousUid.isEmpty)) {
+      return existing;
+    }
+
+    final future = _performSyncAndEmit(previousAnonymousUid: previousAnonymousUid);
+    _inFlightSync = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightSync, future)) {
+        _inFlightSync = null;
+      }
+    }
+  }
+
+  Future<AuthResult<UserData>> _performSyncAndEmit({
+    String? previousAnonymousUid,
+  }) async {
+    final startEpoch = _syncEpoch;
+    final startUid = client.auth.currentUser?.id;
+    if (startUid == null) {
+      _emitUser(null);
+      return AuthResult.failure(AuthErrorCode.unauthorized, '当前未登录');
+    }
+
+    final effectivePrevAnonUid =
+        (previousAnonymousUid != null && previousAnonymousUid.isNotEmpty)
+            ? previousAnonymousUid
+            : await peekPendingAnonymousUid();
+
     var result = await syncService.fetchUserProfile();
-    final currentUid = client.auth.currentUser?.id;
+
+    // 校验在途期间是否发生登出/切号/销毁
+    if (_isDisposed ||
+        _syncEpoch != startEpoch ||
+        client.auth.currentUser?.id != startUid) {
+      return AuthResult.failure(AuthErrorCode.unauthorized, '会话已变更');
+    }
 
     if (result.isSuccess &&
-        previousAnonymousUid != null &&
-        previousAnonymousUid.isNotEmpty &&
-        currentUid != null &&
-        currentUid != previousAnonymousUid) {
-      await syncService.migrateAnonymousEntitlements(previousAnonymousUid);
-      result = await syncService.fetchUserProfile();
+        effectivePrevAnonUid != null &&
+        effectivePrevAnonUid.isNotEmpty &&
+        startUid != effectivePrevAnonUid) {
+      final wasNewUser = result.data?.isNewUser ?? false;
+      final migrated =
+          await syncService.migrateAnonymousEntitlements(effectivePrevAnonUid);
+      if (migrated) {
+        // 仅在服务端确认迁移成功后才清理持久化匿名 UID
+        await persistPendingAnonymousUid(null);
+        final refreshed = await syncService.fetchUserProfile();
+        if (_isDisposed ||
+            _syncEpoch != startEpoch ||
+            client.auth.currentUser?.id != startUid) {
+          return AuthResult.failure(AuthErrorCode.unauthorized, '会话已变更');
+        }
+        if (refreshed.isSuccess && refreshed.data != null) {
+          result = AuthResult.success(
+            refreshed.data!.copyWith(isNewUser: wasNewUser),
+          );
+        }
+      }
+    } else if (result.isSuccess &&
+        effectivePrevAnonUid != null &&
+        effectivePrevAnonUid == startUid) {
+      // 仍是同一个匿名账号，无需清理（保留待后续真正转正时迁移）
+    }
+
+    if (_isDisposed ||
+        _syncEpoch != startEpoch ||
+        client.auth.currentUser?.id != startUid) {
+      return AuthResult.failure(AuthErrorCode.unauthorized, '会话已变更');
     }
 
     if (result.isSuccess) {
-      _currentUser = result.data;
-      _userDataController.add(result.data);
+      _emitUser(result.data, supabaseUid: startUid);
+    } else if (result.code == AuthErrorCode.userBlocked) {
+      // 账号被封禁：强制登出 Supabase 并清空本地状态
+      _syncEpoch++;
+      _ongoingRetryRefresh = null;
+      await persistPendingAnonymousUid(null);
+      try {
+        await client.auth.signOut();
+      } catch (_) {}
+      _emitUser(null);
+    } else if (_currentSupabaseUid != null && _currentSupabaseUid != startUid) {
+      // 底层账号已变更但新档案拉取失败，清理旧账号的残留内存快照防止脑裂
+      _emitUser(null);
     }
     return result;
   }
 
   void _onAuthStateChanged(AuthState state) {
+    if (_isDisposed) return;
     if (state.event == AuthChangeEvent.signedOut) {
-      _currentUser = null;
-      _userDataController.add(null);
+      _syncEpoch++;
+      _ongoingRetryRefresh = null;
+      _emitUser(null);
     } else if (state.event == AuthChangeEvent.signedIn &&
         _directAuthInProgressCount == 0 &&
         state.session?.user != null) {
       _handleExternalSignedIn();
     } else if (state.event == AuthChangeEvent.tokenRefreshed &&
         state.session?.user != null) {
-      syncAndEmit().catchError((e, stack) {
+      syncAndEmit().catchError((Object e, StackTrace stack) {
         debugPrint('BaseAuthService._onAuthStateChanged failed: $e\n$stack');
         return AuthResult<UserData>.failure(AuthErrorCode.internalError, '$e');
       });
     }
   }
 
+  void _onAuthStateError(Object error, StackTrace stackTrace) {
+    debugPrint(
+      'BaseAuthService.onAuthStateChange stream error (handled): $error\n$stackTrace',
+    );
+  }
+
   Future<void> _handleExternalSignedIn() async {
     try {
-      final pendingAnonUid = await consumePendingAnonymousUid();
+      final pendingAnonUid = await peekPendingAnonymousUid();
       await syncAndEmit(previousAnonymousUid: pendingAnonUid);
     } catch (e, stack) {
       debugPrint('BaseAuthService._handleExternalSignedIn failed: $e\n$stack');

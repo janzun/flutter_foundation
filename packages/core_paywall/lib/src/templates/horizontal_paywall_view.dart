@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../controller/paywall_controller.dart';
+import '../model/paywall_enums.dart';
 import '../model/paywall_plan.dart';
 import '../model/paywall_theme.dart';
 import '../widgets/paywall_legal_footer.dart';
@@ -48,217 +49,255 @@ class HorizontalPaywallView extends StatelessWidget {
 
     return Container(
       color: bgColor,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Header bar
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 20, 16, 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (heroBuilder != null) ...[
-                  heroBuilder!(context),
-                  const SizedBox(width: 14),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Text(
-                        displayTitle,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
-                          color: textColor,
-                        ),
-                      ),
-                      if (displaySubtitle != null &&
-                          displaySubtitle.isNotEmpty) ...[
-                        const SizedBox(height: 5),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header bar
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(width: 44),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
                         Text(
-                          displaySubtitle,
+                          displayTitle,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 13.5,
-                            color: secondaryColor,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                            color: textColor,
                           ),
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: controller.isBusy ? null : onClose,
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: 20,
-                    color: secondaryColor,
-                  ),
-                  tooltip: 'Close',
-                ),
-              ],
-            ),
-          ),
-          // Shared feature pills
-          if (features.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 2, 24, 14),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (final f in features)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: primary.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (f.icon != null) ...[
-                            Icon(f.icon, size: 13.5, color: primary),
-                            const SizedBox(width: 6),
-                          ],
+                        if (displaySubtitle != null &&
+                            displaySubtitle.isNotEmpty) ...[
+                          const SizedBox(height: 5),
                           Text(
-                            f.text,
+                            displaySubtitle,
+                            textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: textColor,
+                              fontSize: 13.5,
+                              color: secondaryColor,
                             ),
                           ),
                         ],
-                      ),
+                      ],
                     ),
+                  ),
+                  IconButton(
+                    onPressed: controller.isBusy ? null : onClose,
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 20,
+                      color: secondaryColor,
+                    ),
+                    tooltip: 'Close',
+                  ),
                 ],
               ),
-            ),
-          // Responsive 3-column / vertical plan grid
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (controller.isLoadingPlans)
-                    PaywallPlansSkeleton(theme: theme, count: 3)
-                  else
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final isWide = constraints.maxWidth >= 720 &&
-                            controller.plans.length >= 2;
-                        if (isWide) {
-                          return IntrinsicHeight(
+              if (heroBuilder != null) ...[
+                const SizedBox(height: 12),
+                heroBuilder!(context),
+              ],
+              // Shared feature pills
+              if (features.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 10, 0, 14),
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      for (final f in features)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: primary.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (f.icon != null) ...[
+                                Icon(f.icon, size: 13.5, color: primary),
+                                const SizedBox(width: 6),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  f.text,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: textColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              else
+                const SizedBox(height: 12),
+              // Responsive 3-column / vertical plan grid
+              if (controller.isLoadingPlans)
+                PaywallPlansSkeleton(theme: theme, count: 3)
+              else if (controller.plans.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Text(
+                    controller.strings.emptyPlansText,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: secondaryColor),
+                  ),
+                )
+              else
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 720 &&
+                        controller.plans.length >= 2;
+                    if (isWide) {
+                      // 每行最多展示 3 列，避免 4+ 个方案横向过度挤压
+                      final rows = <Widget>[];
+                      for (int start = 0;
+                          start < controller.plans.length;
+                          start += 3) {
+                        final end = (start + 3 < controller.plans.length)
+                            ? start + 3
+                            : controller.plans.length;
+                        final chunk = controller.plans.sublist(start, end);
+                        if (start > 0) rows.add(const SizedBox(height: 14));
+                        rows.add(
+                          IntrinsicHeight(
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                for (int i = 0;
-                                    i < controller.plans.length;
-                                    i++) ...[
+                                for (int i = 0; i < chunk.length; i++) ...[
                                   if (i > 0) const SizedBox(width: 14),
                                   Expanded(
                                     child: _HorizontalPlanCard(
-                                      plan: controller.plans[i],
-                                      isSelected: selected?.id ==
-                                          controller.plans[i].id,
+                                      plan: chunk[i],
+                                      isSelected: selected?.id == chunk[i].id,
                                       isBusy: controller.isBusy,
                                       isPurchasingThis:
                                           controller.isPurchasing &&
-                                              selected?.id ==
-                                                  controller.plans[i].id,
+                                              selected?.id == chunk[i].id,
                                       expandToFill: true,
-                                      ctaLabel: _ctaForPlan(
-                                          controller.plans[i], controller),
+                                      ctaLabel:
+                                          _ctaForPlan(chunk[i], controller),
                                       theme: theme,
-                                      onSelect: () => controller
-                                          .selectPlan(controller.plans[i]),
+                                      onSelect: () =>
+                                          controller.selectPlan(chunk[i]),
                                       onPurchase: () {
-                                        controller
-                                            .selectPlan(controller.plans[i]);
-                                        onPurchase(
-                                          overridePlan: controller.plans[i],
-                                        );
+                                        controller.selectPlan(chunk[i]);
+                                        onPurchase(overridePlan: chunk[i]);
                                       },
                                     ),
                                   ),
                                 ],
                               ],
                             ),
-                          );
-                        }
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (int i = 0;
-                                i < controller.plans.length;
-                                i++) ...[
-                              if (i > 0) const SizedBox(height: 12),
-                              _HorizontalPlanCard(
-                                plan: controller.plans[i],
-                                isSelected:
-                                    selected?.id == controller.plans[i].id,
-                                isBusy: controller.isBusy,
-                                isPurchasingThis: controller.isPurchasing &&
-                                    selected?.id == controller.plans[i].id,
-                                expandToFill: false,
-                                ctaLabel: _ctaForPlan(
-                                    controller.plans[i], controller),
-                                theme: theme,
-                                onSelect: () =>
-                                    controller.selectPlan(controller.plans[i]),
-                                onPurchase: () {
-                                  controller.selectPlan(controller.plans[i]);
-                                  onPurchase(
-                                    overridePlan: controller.plans[i],
-                                  );
-                                },
-                              ),
-                            ],
-                          ],
+                          ),
                         );
-                      },
-                    ),
-                  const SizedBox(height: 14),
-                  PaywallErrorBanner(
-                    message: controller.errorMessage,
-                    isRestore: controller.isRestoreError,
-                  ),
-                  PaywallLegalFooter(
-                    disclaimer: controller.resolvedLegalDisclaimer,
-                    strings: controller.strings,
-                    links: links,
-                    theme: theme,
-                    showRestore: controller.shouldShowRestore,
-                    isRestoring: controller.isRestoring,
-                    onRestore: onRestore,
-                  ),
-                ],
+                      }
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: rows,
+                      );
+                    }
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (int i = 0; i < controller.plans.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 12),
+                          _HorizontalPlanCard(
+                            plan: controller.plans[i],
+                            isSelected:
+                                selected?.id == controller.plans[i].id,
+                            isBusy: controller.isBusy,
+                            isPurchasingThis: controller.isPurchasing &&
+                                selected?.id == controller.plans[i].id,
+                            expandToFill: false,
+                            ctaLabel:
+                                _ctaForPlan(controller.plans[i], controller),
+                            theme: theme,
+                            onSelect: () =>
+                                controller.selectPlan(controller.plans[i]),
+                            onPurchase: () {
+                              controller.selectPlan(controller.plans[i]);
+                              onPurchase(
+                                overridePlan: controller.plans[i],
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              const SizedBox(height: 14),
+              PaywallErrorBanner(
+                message: controller.errorMessage,
+                isRestore: controller.isRestoreError,
+                isLoadError: controller.isLoadError,
               ),
-            ),
+              PaywallLegalFooter(
+                disclaimer: _resolvedMultiCardDisclaimer(controller),
+                strings: controller.strings,
+                links: links,
+                theme: theme,
+                showRestore: controller.shouldShowRestore,
+                isRestoring: controller.isRestoring,
+                onRestore: onRestore,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
+  }
+
+  /// 多卡均可一键直购：若页面含任何自动续费方案且当前选中项非自动续费，仍需追加自动续费合规披露
+  String _resolvedMultiCardDisclaimer(PaywallController ctrl) {
+    final base = ctrl.resolvedLegalDisclaimer;
+    final selected = ctrl.selectedPlan;
+    final hasAnyAutoRenew = ctrl.plans
+        .any((p) => p.billingType == PlanBillingType.autoRenewable);
+    if (hasAnyAutoRenew &&
+        selected != null &&
+        selected.billingType != PlanBillingType.autoRenewable) {
+      return '$base ${ctrl.strings.autoRenewDisclaimer}';
+    }
+    return base;
   }
 
   String _ctaForPlan(PaywallPlan plan, PaywallController ctrl) {
     if (plan.ctaText != null && plan.ctaText!.isNotEmpty) {
       return plan.ctaText!;
     }
-    if (plan.hasTrial) {
-      return ctrl.strings.freeTrialCtaTemplate
-          .replaceAll('{days}', '${plan.trialDays}');
+    switch (plan.billingType) {
+      case PlanBillingType.autoRenewable:
+        if (plan.hasTrial) {
+          return ctrl.strings.freeTrialCtaTemplate
+              .replaceAll('{days}', '${plan.trialDays}');
+        }
+        return '${ctrl.strings.subscribeCtaPrefix} ${plan.title}';
+      case PlanBillingType.nonRenewing:
+        return '${ctrl.strings.nonRenewingCtaPrefix} ${plan.title}';
+      case PlanBillingType.lifetime:
+        return '${ctrl.strings.lifetimeCtaPrefix} · ${plan.localizedPrice}';
+      case PlanBillingType.consumable:
+        return '${ctrl.strings.consumableCtaPrefix} · ${plan.localizedPrice}';
     }
-    return '${ctrl.strings.subscribeCtaPrefix} ${plan.title}';
   }
 }
 
@@ -312,9 +351,9 @@ class _HorizontalPlanCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Badge row
-            SizedBox(
-              height: 24,
+            // Badge row (使用 minHeight 避免大字号裁切)
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 24),
               child: plan.badgeText != null && plan.badgeText!.isNotEmpty
                   ? Align(
                       alignment: Alignment.centerLeft,
@@ -352,24 +391,22 @@ class _HorizontalPlanCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            // Price row
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+            // Price row (Wrap 防窄卡或大字号横向溢出)
+            Wrap(
+              spacing: 8,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Flexible(
-                  child: Text(
-                    plan.localizedPrice,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: isSelected ? primary : textColor,
-                    ),
+                Text(
+                  plan.localizedPrice,
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    color: isSelected ? primary : textColor,
                   ),
                 ),
                 if (plan.originalPrice != null &&
-                    plan.originalPrice!.isNotEmpty) ...[
-                  const SizedBox(width: 8),
+                    plan.originalPrice!.isNotEmpty)
                   Text(
                     plan.originalPrice!,
                     style: TextStyle(
@@ -378,7 +415,6 @@ class _HorizontalPlanCard extends StatelessWidget {
                       color: secondaryColor,
                     ),
                   ),
-                ],
               ],
             ),
             if (plan.pricePerUnitText != null &&
@@ -440,13 +476,17 @@ class _HorizontalPlanCard extends StatelessWidget {
             ],
             if (expandToFill) const Spacer(),
             const SizedBox(height: 12),
-            SizedBox(
-              height: 42,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 42),
               child: isSelected
                   ? FilledButton(
                       onPressed: isBusy ? null : onPurchase,
                       style: FilledButton.styleFrom(
                         backgroundColor: primary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius:
                               BorderRadius.circular(theme.buttonRadius),
@@ -463,7 +503,8 @@ class _HorizontalPlanCard extends StatelessWidget {
                             )
                           : Text(
                               ctaLabel,
-                              maxLines: 1,
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 13.5,
@@ -476,6 +517,10 @@ class _HorizontalPlanCard extends StatelessWidget {
                       onPressed: isBusy ? null : onPurchase,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: textColor,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                         side: BorderSide(
                           color: secondaryColor.withValues(alpha: 0.35),
                         ),
@@ -486,7 +531,8 @@ class _HorizontalPlanCard extends StatelessWidget {
                       ),
                       child: Text(
                         ctaLabel,
-                        maxLines: 1,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 13,
