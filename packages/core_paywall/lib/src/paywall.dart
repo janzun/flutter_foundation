@@ -403,6 +403,7 @@ class _PaywallHostState extends State<_PaywallHost> {
                 controller: widget.controller,
                 theme: widget.theme,
                 links: widget.links,
+                features: widget.features,
                 heroBuilder: widget.heroBuilder,
                 onClose: _handleClose,
                 onPurchase: _handlePurchase,

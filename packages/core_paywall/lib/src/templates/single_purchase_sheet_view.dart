@@ -134,7 +134,7 @@ class SinglePurchaseSheetView extends StatelessWidget {
             PaywallCtaButton(
               label: controller.resolvedCtaText,
               isLoading: controller.isPurchasing,
-              enabled: plan != null,
+              enabled: plan != null && !controller.isRestoring,
               theme: theme,
               onPressed: onPurchase,
             ),

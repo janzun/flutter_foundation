@@ -142,6 +142,7 @@ class PaywallRetentionDialog extends StatelessWidget {
               onPressed: () => Navigator.of(context).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: primary,
+                foregroundColor: theme.resolveBadgeText(context),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(theme.buttonRadius),
@@ -149,7 +150,10 @@ class PaywallRetentionDialog extends StatelessWidget {
               ),
               child: Text(
                 acceptLabel,
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: theme.resolveBadgeText(context),
+                ),
               ),
             ),
             const SizedBox(height: 8),

@@ -140,6 +140,10 @@ class PaywallController extends ChangeNotifier {
               .replaceAll('{days}', '${plan.trialDays}')
               .replaceAll('{price}', plan.localizedPrice);
         }
+        if (plan.localizedPrice.isNotEmpty) {
+          return strings.autoRenewPriceDisclaimerTemplate
+              .replaceAll('{price}', plan.localizedPrice);
+        }
         return strings.autoRenewDisclaimer;
       case PlanBillingType.nonRenewing:
         return strings.nonRenewingDisclaimer;

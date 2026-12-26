@@ -46,7 +46,10 @@ class ComparisonPaywallView extends StatelessWidget {
               children: [
                 Expanded(
                   child: SingleChildScrollView(
-                    child: Column(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (heroBuilder != null) ...[
@@ -95,6 +98,8 @@ class ComparisonPaywallView extends StatelessWidget {
                     if (features.isNotEmpty) ...[
                       _ComparisonTable(
                         features: features,
+                        freeLabel: controller.strings.comparisonFreeLabel,
+                        proLabel: controller.strings.comparisonProLabel,
                         primary: primary,
                         textColor: textColor,
                         secondaryColor: secondaryColor,
@@ -106,6 +111,15 @@ class ComparisonPaywallView extends StatelessWidget {
                     ],
                     if (controller.isLoadingPlans)
                       PaywallPlansSkeleton(theme: theme)
+                    else if (controller.plans.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: Text(
+                          controller.strings.emptyPlansText,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: secondaryColor),
+                        ),
+                      )
                     else
                       for (final plan in controller.plans) ...[
                         _ComparisonPlanTile(
@@ -121,9 +135,14 @@ class ComparisonPaywallView extends StatelessWidget {
                         ),
                       ],
                     ),
+                      ),
+                    ),
                   ),
                 ),
-                Padding(
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -152,6 +171,8 @@ class ComparisonPaywallView extends StatelessWidget {
                     ],
                   ),
                 ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -172,6 +193,8 @@ class ComparisonPaywallView extends StatelessWidget {
 
 class _ComparisonTable extends StatelessWidget {
   final List<PaywallFeature> features;
+  final String freeLabel;
+  final String proLabel;
   final Color primary;
   final Color textColor;
   final Color secondaryColor;
@@ -181,6 +204,8 @@ class _ComparisonTable extends StatelessWidget {
 
   const _ComparisonTable({
     required this.features,
+    required this.freeLabel,
+    required this.proLabel,
     required this.primary,
     required this.textColor,
     required this.secondaryColor,
@@ -207,7 +232,7 @@ class _ComparisonTable extends StatelessWidget {
                 SizedBox(
                   width: 56,
                   child: Text(
-                    'Free',
+                    freeLabel,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
@@ -219,7 +244,7 @@ class _ComparisonTable extends StatelessWidget {
                 SizedBox(
                   width: 56,
                   child: Text(
-                    'Pro',
+                    proLabel,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
@@ -297,7 +322,7 @@ class _ComparisonPlanTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: selected
-              ? primary.withValues(alpha: 0.08)
+              ? theme.resolveSelectedCard(context)
               : theme.resolveCard(context),
           borderRadius: BorderRadius.circular(theme.cardRadius),
           border: Border.all(
@@ -383,6 +408,12 @@ class _ComparisonPlanTile extends StatelessWidget {
                       color: secondaryColor,
                       decoration: TextDecoration.lineThrough,
                     ),
+                  ),
+                if (plan.pricePerUnitText != null &&
+                    plan.pricePerUnitText!.isNotEmpty)
+                  Text(
+                    plan.pricePerUnitText!,
+                    style: TextStyle(fontSize: 11, color: secondaryColor),
                   ),
               ],
             ),

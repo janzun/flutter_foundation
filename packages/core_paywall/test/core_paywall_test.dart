@@ -242,5 +242,82 @@ void main() {
       expect(disclaimerText.style?.fontSize, 13);
       expect(disclaimerText.style?.color, Colors.orange);
     });
+
+    testWidgets(
+      'Classic paywall shows conditional trial timeline only for trial plans and hides for non-trial',
+      (tester) async {
+        const monthlyNoTrial = PaywallPlan(
+          id: 'pro_monthly',
+          billingType: PlanBillingType.autoRenewable,
+          title: 'Monthly Pro',
+          localizedPrice: '\$12.99/mo',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () {
+                    Paywall.start(
+                      context,
+                      placement: 'preview',
+                      template: PaywallTemplate.classic,
+                      plans: [subPlan, monthlyNoTrial, lifetimePlan],
+                      features: const [
+                        PaywallFeature(text: 'Custom Business Logo'),
+                      ],
+                      strings: PaywallStrings.en(
+                        title: 'Send Branded PDFs',
+                        trustNote: 'Cancel anytime · Local data never locked',
+                      ),
+                      links: PaywallLinks(
+                        termsUrl: 'https://example.com/terms',
+                        privacyUrl: 'https://example.com/privacy',
+                        onOpenUrl: (_) {},
+                      ),
+                      onPurchase: (_) async =>
+                          const PaywallPurchaseResult.success(),
+                      onRestore: () async =>
+                          const PaywallPurchaseResult.success(),
+                    );
+                  },
+                  child: const Text('Launch'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Launch'));
+        await tester.pumpAndSettle();
+
+        // Trial plan selected initially -> shows both features and trial timeline
+        expect(find.text('Custom Business Logo'), findsOneWidget);
+        expect(find.text('Today: Instant Full Access'), findsOneWidget);
+        expect(
+          find.text('Cancel anytime · Local data never locked'),
+          findsOneWidget,
+        );
+        expect(find.text('Terms of Use'), findsOneWidget);
+        expect(find.text('Privacy Policy'), findsOneWidget);
+
+        // Switch to non-trial Monthly -> timeline hides & disclaimer includes price
+        await tester.ensureVisible(find.text('Monthly Pro'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Monthly Pro'));
+        await tester.pumpAndSettle();
+        expect(find.text('Today: Instant Full Access'), findsNothing);
+        expect(find.textContaining('Billed \$12.99/mo'), findsOneWidget);
+
+        // Switch to Lifetime -> timeline stays hidden
+        await tester.ensureVisible(find.text('Lifetime'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lifetime'));
+        await tester.pumpAndSettle();
+        expect(find.text('Today: Instant Full Access'), findsNothing);
+        expect(find.textContaining('Permanent access'), findsOneWidget);
+      },
+    );
   });
 }
