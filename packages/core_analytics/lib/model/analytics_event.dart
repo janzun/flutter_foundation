@@ -60,9 +60,6 @@ class AnalyticsEvent {
   /// 语言区域代码
   final String? language;
 
-  /// 是否为调试/测试上报（对应数据库 `common.events.is_debug`）
-  final bool isDebug;
-
   /// 客户端本地真实发生时间 (支持断网补报)
   final DateTime occurredTime;
 
@@ -86,7 +83,6 @@ class AnalyticsEvent {
     this.screenHeight,
     this.networkType,
     this.language,
-    this.isDebug = false,
     required this.occurredTime,
   });
 
@@ -112,7 +108,6 @@ class AnalyticsEvent {
       if (screenHeight != null) 'screen_height': screenHeight,
       if (networkType != null) 'network_type': networkType,
       if (language != null) 'language': language,
-      'is_debug': isDebug,
       'occurred_time': occurredTime.toUtc().toIso8601String(),
     };
   }

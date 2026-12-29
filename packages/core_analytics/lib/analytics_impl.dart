@@ -21,7 +21,6 @@ class AnalyticsImpl with WidgetsBindingObserver {
   String? _appId;
   String? _userId;
   String? _currentPageName;
-  bool _isDebug = kDebugMode;
   final Map<String, dynamic> _superProperties = {};
 
   DeviceContext? _deviceContext;
@@ -53,7 +52,6 @@ class AnalyticsImpl with WidgetsBindingObserver {
   Future<void> initialize({
     required String appId,
     bool prod = true,
-    bool isDebug = kDebugMode,
     String? channel,
     Map<String, dynamic>? superProperties,
     bool autoCaptureErrors = true,
@@ -69,7 +67,6 @@ class AnalyticsImpl with WidgetsBindingObserver {
     final future = _doInitialize(
       appId: appId,
       prod: prod,
-      isDebug: isDebug,
       channel: channel,
       superProperties: superProperties,
       autoCaptureErrors: autoCaptureErrors,
@@ -90,7 +87,6 @@ class AnalyticsImpl with WidgetsBindingObserver {
   Future<void> _doInitialize({
     required String appId,
     required bool prod,
-    required bool isDebug,
     String? channel,
     Map<String, dynamic>? superProperties,
     required bool autoCaptureErrors,
@@ -103,7 +99,6 @@ class AnalyticsImpl with WidgetsBindingObserver {
     _queue = null;
 
     _appId = appId.trim();
-    _isDebug = isDebug;
     final resolvedEndpoint = prod
         ? 'https://api.janzun.com/v1/events'
         : 'https://test.janzun.com/v1/events';
@@ -387,7 +382,6 @@ class AnalyticsImpl with WidgetsBindingObserver {
       screenWidth: _deviceContext?.screenWidth,
       screenHeight: _deviceContext?.screenHeight,
       language: _deviceContext?.language,
-      isDebug: _isDebug,
       occurredTime: DateTime.now().toUtc(),
     );
 
