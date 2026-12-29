@@ -19,7 +19,7 @@ class Pay {
 
   /// 初始化全局支付单例（自动创建 [RevenueCatPayService]）
   ///
-  /// [debug] 默认跟随 [kDebugMode]：`true` 使用 `common_test`，`false` 使用 `common`。
+  /// [debug] 默认跟随 [kDebugMode]，仅控制 SDK 与业务调试日志（统一使用 `common` Schema）。
   static Future<void> initialize({
     required SupabaseClient client,
     required String appId,

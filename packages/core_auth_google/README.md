@@ -42,7 +42,7 @@ import 'package:core_auth/auth.dart';
 Auth.initialize(
   client: Supabase.instance.client,
   appId: 'YOUR_APP_UUID',
-  debug: kDebugMode, // 默认 kDebugMode：true 使用 common_test，false 使用 common
+  debug: kDebugMode, // 默认 kDebugMode，仅控制调试日志（统一使用 common Schema）
   serverClientId: 'YOUR_WEB_CLIENT_ID', // 移动端可选，也可通过 --dart-define=GOOGLE_SERVER_CLIENT_ID 传入
   redirectTo: 'https://your-app.example.com/', // Web 端可选，留空使用 Supabase 默认 Site URL
 );

@@ -12,7 +12,7 @@ class Auth {
 
   /// 初始化全局认证单例（默认绑定 [AppleAuthService]）
   ///
-  /// [debug] 默认跟随 [kDebugMode]：`true` 使用 `common_test`，`false` 使用 `common`。
+  /// [debug] 默认跟随 [kDebugMode]，仅控制调试日志（统一使用 `common` Schema）。
   static void initialize({
     required SupabaseClient client,
     required String appId,

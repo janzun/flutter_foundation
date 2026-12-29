@@ -51,7 +51,7 @@ await Supabase.initialize(url: 'YOUR_SUPABASE_URL', anonKey: 'YOUR_ANON_KEY');
 class Auth {
   /// 初始化全局认证单例 (默认自动注入 DefaultAuthService)
   ///
-  /// [debug] 默认跟随 [kDebugMode]：`true` 时读写 common_test 测试架构，`false` 时读写 common 正式架构。
+  /// [debug] 默认跟随 [kDebugMode]，仅控制调试日志（统一读写 `common` Schema）。
   static void initialize({
     required SupabaseClient client,
     required String appId,

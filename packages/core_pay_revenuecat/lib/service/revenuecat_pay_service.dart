@@ -86,7 +86,6 @@ class RevenueCatPayService extends BasePayService {
 
       await Purchases.setAttributes(<String, String>{
         'app_id': appId,
-        'debug': debug.toString(),
       });
       try {
         _updateActiveEntitlement(await Purchases.getCustomerInfo());
@@ -139,7 +138,6 @@ class RevenueCatPayService extends BasePayService {
                 }
                 await Purchases.setAttributes(<String, String>{
                   'app_id': appId,
-                  'debug': debug.toString(),
                 });
               } catch (err, st) {
                 debugPrint('RevenueCat Purchases.logIn failed: $err\n$st');
@@ -295,7 +293,6 @@ class RevenueCatPayService extends BasePayService {
           }
           await Purchases.setAttributes(<String, String>{
             'app_id': appId,
-            'debug': debug.toString(),
           });
         }
       } else {

@@ -65,6 +65,7 @@ void main() {
         screenHeight: 2556,
         networkType: 'wifi',
         language: 'zh-CN',
+        isDebug: true,
         occurredTime: now,
       );
 
@@ -89,6 +90,7 @@ void main() {
       expect(json['screen_height'], 2556);
       expect(json['network_type'], 'wifi');
       expect(json['language'], 'zh-CN');
+      expect(json['is_debug'], isTrue);
       expect(json['occurred_time'], now.toIso8601String());
     });
   });

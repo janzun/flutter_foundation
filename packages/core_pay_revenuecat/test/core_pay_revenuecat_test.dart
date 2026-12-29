@@ -12,7 +12,7 @@ void main() {
       supabaseClient: client,
       debug: true,
     );
-    expect(service.schema, 'common_test');
+    expect(service.schema, 'common');
     expect(service.hasActiveEntitlement.value, isFalse);
     expect(service.isDisposed, isFalse);
 

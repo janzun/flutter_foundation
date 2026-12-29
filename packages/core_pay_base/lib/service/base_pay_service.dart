@@ -9,14 +9,14 @@ abstract class BasePayService {
   /// 应用标识 UUID
   final String appId;
 
-  /// Supabase 客户端 (用于从 common / common_test 拉取商品目录)
+  /// Supabase 客户端 (用于从 common Schema 拉取商品目录)
   final SupabaseClient supabaseClient;
 
-  /// 是否使用测试环境 (`common_test` Schema)，默认取 [kDebugMode]
+  /// 是否开启调试日志，默认取 [kDebugMode]（不再切换 Schema，统一读写 `common`）
   final bool debug;
 
-  /// 当前激活的数据库 Schema
-  String get schema => debug ? 'common_test' : 'common';
+  /// 当前激活的数据库 Schema（已收敛为单 `common` Schema）
+  String get schema => 'common';
 
   /// 资产可能发生变动的全局回调 (购买成功/恢复成功/渠道后台推送)
   VoidCallback? onEntitlementsChanged;

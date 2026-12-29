@@ -19,11 +19,11 @@ abstract class BaseAuthService {
   /// 当前应用在 common.apps 中的唯一 UUID (非空)
   final String appId;
 
-  /// 是否使用测试环境 (`common_test` Schema)，默认取 [kDebugMode]
+  /// 是否开启调试日志，默认取 [kDebugMode]（不再切换 Schema，统一读写 `common`）
   final bool debug;
 
-  /// 当前激活的数据库 Schema
-  String get schema => debug ? 'common_test' : 'common';
+  /// 当前激活的数据库 Schema（已收敛为单 `common` Schema）
+  String get schema => 'common';
 
   static const String _pendingAnonymousUidKey =
       'core_auth_pending_anonymous_uid';

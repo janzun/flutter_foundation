@@ -1,6 +1,6 @@
 name: core_auth
 description: "Apple flavor authentication package supporting native Sign-In with Apple."
-version: 1.2.1
+version: 1.3.0
 publish_to: 'none'
 resolution: workspace
 

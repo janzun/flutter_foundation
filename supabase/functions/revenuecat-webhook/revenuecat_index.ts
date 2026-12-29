@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient, SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { createClient } from "jsr:@supabase/supabase-js@2";
 import { handleRevenueCatEvent, type RevenueCatEvent } from "./revenuecat_handler.ts";
 
 interface RevenueCatWebhookPayload {
@@ -7,50 +7,11 @@ interface RevenueCatWebhookPayload {
   event: RevenueCatEvent;
 }
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-function isUuid(val?: string | null): val is string {
-  return Boolean(val && UUID_REGEX.test(val));
-}
-
 /**
- * 路由判定：决定当前 Webhook 事件应交由测试服处理器还是正式服处理器处理
+ * RevenueCat Webhook 统一入口（验签并统一分发至 common Schema）
  *
- * 1. 直接读取客户端通过 Purchases.setAttributes 注入的 `debug` 布尔标记（"true" -> common_test，"false" -> common），
- *    无需在客户端或 Webhook 路由层暴露或硬编码数据库 Schema 名称；
- * 2. 若事件本身不携带 subscriber_attributes（如部分 TRANSFER 迁移事件），则通过用户 UUID 反查其归属环境兜底。
- */
-async function isTestRoute(supabase: SupabaseClient, event: RevenueCatEvent): Promise<boolean> {
-  const debugAttr = (
-    event.subscriber_attributes?.["debug"]?.value ??
-    event.subscriber_attributes?.["$debug"]?.value
-  )?.toLowerCase();
-
-  if (debugAttr === "true") return true;
-  if (debugAttr === "false") return false;
-
-  const candidateIds = [
-    event.app_user_id,
-    ...(event.aliases || []),
-    ...(event.transferred_to || []),
-    ...(event.transferred_from || []),
-  ].filter(isUuid);
-
-  for (const uid of candidateIds) {
-    const { data: testUser } = await supabase
-      .schema("common_test")
-      .from("users")
-      .select("id")
-      .or(`supabase_uid.eq."${uid}",id.eq."${uid}"`)
-      .limit(1)
-      .maybeSingle();
-    if (testUser) return true;
-  }
-
-  return false;
-}
-
-/**
- * RevenueCat Webhook 统一入口（仅负责验签与环境路由分发）
+ * 环境区分不再依赖客户端 debug 属性分流，而是由服务端依据 event.environment === "SANDBOX"
+ * 写入 is_sandbox 字段，彻底解决 Apple 提审使用 Sandbox 测试 Release 包时的路由冲突。
  */
 Deno.serve(async (req: Request) => {
   // 1. 仅接受 POST 请求
@@ -113,12 +74,10 @@ Deno.serve(async (req: Request) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
 
-  // 5. 按环境隔离分发（Release -> common，Debug -> common_test）
+  // 5. 统一写入 common Schema（真实/沙盒环境由 event.environment -> is_sandbox 标识）
   try {
-    const useTest = await isTestRoute(supabase, event);
-    const schema = useTest ? "common_test" : "common";
-    console.info(`[Webhook] Routing ${event.type} (id: ${event.id}) -> ${schema}`);
-    return await handleRevenueCatEvent(supabase, schema, event);
+    console.info(`[Webhook] Processing ${event.type} (id: ${event.id}, env: ${event.environment ?? "UNKNOWN"}) -> common`);
+    return await handleRevenueCatEvent(supabase, event);
   } catch (error: unknown) {
     const errMsg = error instanceof Error ? error.message : String(error);
     console.error(`[Webhook] Error for event ${event.id}:`, errMsg);

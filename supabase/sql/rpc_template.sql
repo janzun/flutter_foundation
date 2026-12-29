@@ -1,5 +1,5 @@
 -- ============================================================================
--- 统一中台 RPC 函数与安全策略定义模板 ({{SCHEMA}} -> common / common_test)
+-- 统一中台 RPC 函数与安全策略定义模板 ({{SCHEMA}} -> common)
 --
 -- 统一返回规范 (JSONB):
 -- {
@@ -145,6 +145,7 @@ DECLARE
   v_perk_key TEXT;
   v_perk_val JSONB;
   v_perk_amount NUMERIC;
+  v_is_sandbox BOOLEAN := COALESCE((p_metadata->>'environment') = 'SANDBOX', false);
 BEGIN
   SELECT id INTO v_resolved_user_id
   FROM {{SCHEMA}}.users
@@ -199,6 +200,7 @@ BEGIN
       currency = COALESCE(NULLIF(p_currency, ''), currency),
       status = 'paid',
       paid_at = now(),
+      is_sandbox = v_is_sandbox,
       metadata = {{SCHEMA}}.orders.metadata || p_metadata,
       updated_at = now()
     WHERE order_no = p_order_no
@@ -217,13 +219,13 @@ BEGIN
     INSERT INTO {{SCHEMA}}.orders (
       app_id, user_id, order_no, product_code, type, billing_cycle,
       total_amount, currency, platform, store, channel_transaction_id,
-      original_transaction_id, status, paid_at, metadata
+      original_transaction_id, status, paid_at, is_sandbox, metadata
     ) VALUES (
       p_app_id, v_resolved_user_id, v_order_no,
       CASE WHEN v_has_product THEN v_product.code ELSE p_product_code END,
       v_order_type, v_billing_cycle, p_total_amount, p_currency,
       p_platform, p_store, p_channel_transaction_id,
-      p_original_transaction_id, 'paid', now(), p_metadata
+      p_original_transaction_id, 'paid', now(), v_is_sandbox, p_metadata
     ) RETURNING id INTO v_order_id;
   END IF;
 
@@ -282,10 +284,10 @@ BEGIN
       updated_at = now();
 
     INSERT INTO {{SCHEMA}}.entitlement_transactions (
-      app_id, user_id, order_id, type, code, tx_type, delta, expire_after, description
+      app_id, user_id, order_id, type, code, tx_type, delta, expire_after, is_sandbox, description
     ) VALUES (
       p_app_id, v_resolved_user_id, v_order_id, 'membership', v_product.reward_tier,
-      'purchase', 0, v_new_expire_at,
+      'purchase', 0, v_new_expire_at, v_is_sandbox,
       'Membership granted: ' || v_product.reward_tier || ' (' || v_billing_cycle || ')'
     );
   END IF;
@@ -305,10 +307,10 @@ BEGIN
     RETURNING balance INTO v_new_balance;
 
     INSERT INTO {{SCHEMA}}.entitlement_transactions (
-      app_id, user_id, order_id, type, code, tx_type, delta, balance_after, description
+      app_id, user_id, order_id, type, code, tx_type, delta, balance_after, is_sandbox, description
     ) VALUES (
       p_app_id, v_resolved_user_id, v_order_id, 'points', 'standard_point',
-      'purchase', v_product.reward_points, v_new_balance,
+      'purchase', v_product.reward_points, v_new_balance, v_is_sandbox,
       'Points purchased via ' || v_product.code
     );
   END IF;
@@ -332,10 +334,10 @@ BEGIN
         RETURNING balance INTO v_new_balance;
 
         INSERT INTO {{SCHEMA}}.entitlement_transactions (
-          app_id, user_id, order_id, type, code, tx_type, delta, balance_after, description
+          app_id, user_id, order_id, type, code, tx_type, delta, balance_after, is_sandbox, description
         ) VALUES (
           p_app_id, v_resolved_user_id, v_order_id, 'quota', v_perk_key,
-          'purchase', v_perk_amount, v_new_balance,
+          'purchase', v_perk_amount, v_new_balance, v_is_sandbox,
           'Quota perk granted: ' || v_perk_key
         );
       END IF;
@@ -429,10 +431,10 @@ BEGIN
         AND code = v_tx.code;
 
       INSERT INTO {{SCHEMA}}.entitlement_transactions (
-        app_id, user_id, order_id, type, code, tx_type, delta, expire_after, description
+        app_id, user_id, order_id, type, code, tx_type, delta, expire_after, is_sandbox, description
       ) VALUES (
         v_order.app_id, v_order.user_id, v_order.id, 'membership', v_tx.code,
-        'refund', 0, now(), 'Membership revoked due to refund'
+        'refund', 0, now(), COALESCE(v_order.is_sandbox, false), 'Membership revoked due to refund'
       );
     ELSIF COALESCE(v_tx.delta, 0) > 0 THEN
       UPDATE {{SCHEMA}}.user_entitlements SET
@@ -446,10 +448,10 @@ BEGIN
       RETURNING balance INTO v_new_balance;
 
       INSERT INTO {{SCHEMA}}.entitlement_transactions (
-        app_id, user_id, order_id, type, code, tx_type, delta, balance_after, description
+        app_id, user_id, order_id, type, code, tx_type, delta, balance_after, is_sandbox, description
       ) VALUES (
         v_order.app_id, v_order.user_id, v_order.id, v_tx.type, v_tx.code,
-        'refund', -v_tx.delta, COALESCE(v_new_balance, 0), 'Asset revoked due to refund: ' || v_tx.code
+        'refund', -v_tx.delta, COALESCE(v_new_balance, 0), COALESCE(v_order.is_sandbox, false), 'Asset revoked due to refund: ' || v_tx.code
       );
     END IF;
   END LOOP;

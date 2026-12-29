@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'analytics_impl.dart';
 import 'model/event_names.dart';
 import 'model/event_type.dart';
@@ -31,6 +33,7 @@ class Analytics {
   /// 参数说明：
   /// - [appId]: 应用在 `common.apps` 数据表中的唯一 UUID；
   /// - [prod]: 是否为正式服（默认 true 正式服: `https://api.janzun.com/v1/events`；false 测试服: `https://test.janzun.com/v1/events`）；
+  /// - [isDebug]: 是否标记为调试事件（默认取 [kDebugMode]，写入 `common.events.is_debug`）；
   /// - [channel]: 应用分发渠道标识 (如 'appstore', 'google_play')；
   /// - [superProperties]: 初始化时预设的公共字典（若含 `user_id` 会自动绑定当前用户）；
   /// - [autoCaptureErrors]: 是否开启全局未捕获异常自动捕获（默认 true，自动挂载 FlutterError 和 PlatformDispatcher）；
@@ -39,6 +42,7 @@ class Analytics {
   static Future<void> initialize({
     required String appId,
     bool prod = true,
+    bool isDebug = kDebugMode,
     String? channel,
     Map<String, dynamic>? superProperties,
     bool autoCaptureErrors = true,
@@ -48,6 +52,7 @@ class Analytics {
       AnalyticsImpl.instance.initialize(
         appId: appId,
         prod: prod,
+        isDebug: isDebug,
         channel: channel,
         superProperties: superProperties,
         autoCaptureErrors: autoCaptureErrors,

@@ -45,7 +45,7 @@ class WebCheckoutRequest {
   /// Extra metadata forwarded to the backend so webhooks can reconcile cleanly.
   final Map<String, dynamic> metadata;
 
-  /// Whether sandbox/test mode (`common_test`) is active.
+  /// Whether sandbox/test mode is active.
   final bool debug;
 
   const WebCheckoutRequest({
@@ -267,7 +267,7 @@ class WebPayConfig {
 
   /// Optional custom entitlement verification callback executed after checkout completion.
   ///
-  /// When omitted, [WebPayService] queries `common.user_entitlements` (or `common_test`)
+  /// When omitted, [WebPayService] queries `common.user_entitlements`
   /// using the active Supabase user.
   final WebEntitlementChecker? entitlementChecker;
 

@@ -34,7 +34,7 @@ import 'package:core_auth/auth.dart';
 Auth.initialize(
   client: Supabase.instance.client,
   appId: 'YOUR_APP_UUID',
-  debug: kDebugMode, // 默认 kDebugMode：true 使用 common_test，false 使用 common
+  debug: kDebugMode, // 默认 kDebugMode，仅控制调试日志（统一使用 common Schema）
 );
 ```
 
