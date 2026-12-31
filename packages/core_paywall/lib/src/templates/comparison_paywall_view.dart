@@ -152,6 +152,33 @@ class ComparisonPaywallView extends StatelessWidget {
                         isRestore: controller.isRestoreError,
                         isLoadError: controller.isLoadError,
                       ),
+                      if (controller.strings.trustNote != null &&
+                          controller.strings.trustNote!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.verified_user_outlined,
+                                size: 13.5,
+                                color: secondaryColor,
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  controller.strings.trustNote!,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: secondaryColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       PaywallCtaButton(
                         label: controller.resolvedCtaText,
                         isLoading: controller.isPurchasing,
@@ -326,6 +353,7 @@ class _ComparisonPlanTile extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
+        constraints: const BoxConstraints(minHeight: 74),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: selected
