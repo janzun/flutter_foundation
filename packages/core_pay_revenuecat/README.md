@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`pay_revenuecat@1.3.1`
+- **最新 Tag**：`pay_revenuecat@1.5.0`
 - **支持平台**：`iOS / Android / macOS`（⚠️ 不支持 Web / Windows，待底座补充）
 
 ## 📦 接入方式 (Installation)
@@ -17,7 +17,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_pay_revenuecat
-      ref: pay_revenuecat@1.3.1
+      ref: pay_revenuecat@1.5.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -59,6 +59,8 @@ class RevenueCatPayService extends BasePayService {
     required super.appId,
     required super.supabaseClient,
     super.debug = kDebugMode,
+    super.productCacheStorage,
+    super.productCacheTtl,
   });
 
   /// 初始化 RevenueCat，自动注入 app_id 与 debug Subscriber 属性并监听会话

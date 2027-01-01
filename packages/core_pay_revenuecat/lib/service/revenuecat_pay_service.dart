@@ -20,6 +20,8 @@ class RevenueCatPayService extends BasePayService {
     required super.appId,
     required super.supabaseClient,
     super.debug = kDebugMode,
+    super.productCacheStorage,
+    super.productCacheTtl,
   });
 
   void _updateActiveEntitlement(CustomerInfo info) {
@@ -235,19 +237,23 @@ class RevenueCatPayService extends BasePayService {
         );
       }
 
-      final List<StoreProduct> storeProducts = [];
-      if (subIds.isNotEmpty) {
-        storeProducts.addAll(await Purchases.getProducts(
-          subIds,
-          productCategory: ProductCategory.subscription,
-        ));
-      }
-      if (nonSubIds.isNotEmpty) {
-        storeProducts.addAll(await Purchases.getProducts(
-          nonSubIds,
-          productCategory: ProductCategory.nonSubscription,
-        ));
-      }
+      final futures = <Future<List<StoreProduct>>>[
+        if (subIds.isNotEmpty)
+          Purchases.getProducts(
+            subIds,
+            productCategory: ProductCategory.subscription,
+          ),
+        if (nonSubIds.isNotEmpty)
+          Purchases.getProducts(
+            nonSubIds,
+            productCategory: ProductCategory.nonSubscription,
+          ),
+      ];
+      final results =
+          futures.isEmpty ? const <List<StoreProduct>>[] : await Future.wait(futures);
+      final List<StoreProduct> storeProducts = [
+        for (final batch in results) ...batch,
+      ];
 
       if (debug) {
         debugPrint(

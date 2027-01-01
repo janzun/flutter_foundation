@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`pay_base@1.3.1`
+- **最新 Tag**：`pay_base@1.5.0`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（纯抽象契约，禁 App 直连）
 
 ## 📦 接入方式 (Installation)
@@ -21,7 +21,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_pay_base
-      ref: pay_base@1.3.1
+      ref: pay_base@1.5.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -46,17 +46,33 @@ class Pay {
   static VoidCallback? get onEntitlementsChanged;
   static set onEntitlementsChanged(VoidCallback? callback);
 
-  /// 初始化全局支付单例 (需传入具体渠道包实现)
+  /// 配置全局本地持久化商品缓存存储（可在 initialize 之前注册，使冷启动 0ms 即可同步读取）
+  static void configureProductCache(ProductCacheStorage? storage);
+
+  /// 初始化全局支付单例 (需传入具体渠道包实现；默认自动后台预加载商品与商店本地化价格)
   static Future<void> initialize({
     required BasePayService service,
     required String apiKey,
+    bool preloadProducts = true,
   });
 
   /// 是否已初始化就绪
   static bool get isInitialized;
 
-  /// 获取商品列表 (支持按业务分组 group 过滤，不传则返回当前平台全部上架商品)
-  static Future<List<ProductInfo>> fetchProducts({String? group});
+  /// 内存商品缓存是否新鲜有效（默认 TTL 30 分钟）
+  static bool get isProductCacheFresh;
+
+  /// 同步获取最佳可用商品缓存（未初始化前也可安全读取持久化快照）
+  static List<ProductInfo> getCachedProducts({String? group});
+
+  /// 静默预加载全量商品与商店本地化价格（内置并发去重）
+  static Future<List<ProductInfo>> preloadProducts({bool force = false});
+
+  /// 获取商品列表 (默认命中新鲜缓存；传 forceRefresh: true 强制刷新远端与商店价格)
+  static Future<List<ProductInfo>> fetchProducts({
+    String? group,
+    bool forceRefresh = false,
+  });
 
   /// 唤起购买指定商品
   static Future<PayResult> purchase(ProductInfo product);

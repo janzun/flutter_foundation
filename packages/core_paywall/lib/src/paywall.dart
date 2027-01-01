@@ -49,6 +49,7 @@ class Paywall {
     PaywallTheme theme = const PaywallTheme(),
     String? initialSelectedPlanId,
     RetentionConfig? retentionConfig,
+    RetentionConfig? Function()? retentionConfigBuilder,
     bool showFloatingRestore = true,
   }) {
     return _launch(
@@ -68,6 +69,7 @@ class Paywall {
       features: const [],
       initialSelectedPlanId: initialSelectedPlanId,
       retentionConfig: retentionConfig,
+      retentionConfigBuilder: retentionConfigBuilder,
       customBodyBuilder: bodyBuilder,
       showFloatingRestore: showFloatingRestore,
     );
@@ -91,6 +93,7 @@ class Paywall {
     String? initialSelectedPlanId,
     String? currentBalanceText,
     RetentionConfig? retentionConfig,
+    RetentionConfig? Function()? retentionConfigBuilder,
     WidgetBuilder? heroBuilder,
     WidgetBuilder? contentBuilder,
   }) {
@@ -112,6 +115,7 @@ class Paywall {
       initialSelectedPlanId: initialSelectedPlanId,
       currentBalanceText: currentBalanceText,
       retentionConfig: retentionConfig,
+      retentionConfigBuilder: retentionConfigBuilder,
       heroBuilder: heroBuilder,
       contentBuilder: contentBuilder,
     );
@@ -223,6 +227,7 @@ class Paywall {
     String? initialSelectedPlanId,
     String? currentBalanceText,
     RetentionConfig? retentionConfig,
+    RetentionConfig? Function()? retentionConfigBuilder,
     WidgetBuilder? heroBuilder,
     WidgetBuilder? contentBuilder,
     PaywallCustomBodyBuilder? customBodyBuilder,
@@ -250,6 +255,7 @@ class Paywall {
       onBeforePurchase: onBeforePurchase,
       onEvent: onEvent,
       retentionConfig: isBottomSheet ? null : retentionConfig,
+      retentionConfigBuilder: isBottomSheet ? null : retentionConfigBuilder,
       initialSelectedPlanId: initialSelectedPlanId,
     );
 
@@ -432,9 +438,10 @@ class _PaywallHostState extends State<_PaywallHost> {
     if (ctrl.isBusy || _isClosing || _isRetentionOpen) return;
 
     if (ctrl.canTriggerRetention) {
+      final activeRetention = ctrl.resolvedRetentionConfig!;
       _isRetentionOpen = true;
       ctrl.markRetentionShown();
-      final offerPlan = ctrl.retentionConfig!.offerPlan;
+      final offerPlan = activeRetention.offerPlan;
       final disclaimer = offerPlan != null
           ? ctrl.disclaimerForPlan(offerPlan)
           : (ctrl.selectedPlan != null
@@ -444,7 +451,7 @@ class _PaywallHostState extends State<_PaywallHost> {
       try {
         accepted = await PaywallRetentionDialog.show(
           context,
-          config: ctrl.retentionConfig!,
+          config: activeRetention,
           theme: widget.theme,
           disclaimer: disclaimer,
         );

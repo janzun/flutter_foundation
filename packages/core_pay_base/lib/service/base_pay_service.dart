@@ -1,8 +1,27 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../model/pay_result.dart';
 import '../model/product_info.dart';
+
+/// 可选本地持久化存储适配器（由宿主 App 通过 SpUtil / SharedPreferences 注入），
+/// 让冷启动阶段在远程 SDK 初始化完成前即可 0ms 同步读出上一次商店本地化价格。
+class ProductCacheStorage {
+  final String? Function() readRaw;
+  final void Function(String raw) writeRaw;
+  final int Function()? readUpdatedAtMs;
+  final void Function(int ms)? writeUpdatedAtMs;
+
+  const ProductCacheStorage({
+    required this.readRaw,
+    required this.writeRaw,
+    this.readUpdatedAtMs,
+    this.writeUpdatedAtMs,
+  });
+}
 
 /// 跨端通用支付核心服务抽象契约 (专注商品目录拉取、交易生命周期与商店交互)
 abstract class BasePayService {
@@ -14,6 +33,16 @@ abstract class BasePayService {
 
   /// 是否开启调试日志，默认取 [kDebugMode]（不再切换 Schema，统一读写 `common`）
   final bool debug;
+
+  /// 可选本地持久化缓存存储
+  final ProductCacheStorage? productCacheStorage;
+
+  /// 内存商品缓存有效期（默认 30 分钟）
+  final Duration productCacheTtl;
+
+  List<ProductInfo>? _cachedProducts;
+  int _cachedAtMs = 0;
+  Future<List<ProductInfo>>? _inflightCatalogFetch;
 
   /// 当前激活的数据库 Schema（已收敛为单 `common` Schema）
   String get schema => 'common';
@@ -76,7 +105,94 @@ abstract class BasePayService {
     required this.appId,
     required this.supabaseClient,
     this.debug = kDebugMode,
+    this.productCacheStorage,
+    this.productCacheTtl = const Duration(minutes: 30),
   });
+
+  /// 内存商品缓存是否处于新鲜有效期内
+  bool get isProductCacheFresh {
+    if (_cachedProducts == null || _cachedProducts!.isEmpty) return false;
+    final ageMs = DateTime.now().millisecondsSinceEpoch - _cachedAtMs;
+    return ageMs >= 0 && ageMs < productCacheTtl.inMilliseconds;
+  }
+
+  /// 同步获取最佳可用商品缓存（内存优先，其次本地持久化快照），用于 0ms 秒开收银台。
+  List<ProductInfo> getCachedProducts({String? group}) {
+    List<ProductInfo> list;
+    if (_cachedProducts != null && _cachedProducts!.isNotEmpty) {
+      list = _cachedProducts!;
+    } else {
+      list = readPersistedProducts(productCacheStorage);
+      if (list.isNotEmpty) {
+        _cachedProducts = list;
+        _cachedAtMs = productCacheStorage?.readUpdatedAtMs?.call() ?? 0;
+      }
+    }
+    return _filterByGroup(list, group);
+  }
+
+  /// 清空内存商品缓存（切换账号/环境或单测时使用）
+  void clearProductCache() {
+    _cachedProducts = null;
+    _cachedAtMs = 0;
+  }
+
+  /// 静默预加载全量商品与商店本地化价格（内置并发去重，失败吞吐不抛未捕获异常）。
+  Future<List<ProductInfo>> preloadProducts({bool force = false}) async {
+    try {
+      return await fetchProducts(forceRefresh: force);
+    } catch (e) {
+      if (debug) {
+        debugPrint('BasePayService.preloadProducts skipped: $e');
+      }
+      return const [];
+    }
+  }
+
+  /// 静态辅助：从 [ProductCacheStorage] 同步反序列化持久化商品快照（供未初始化前冷启动秒读）。
+  static List<ProductInfo> readPersistedProducts(
+    ProductCacheStorage? storage, {
+    String? group,
+  }) {
+    if (storage == null) return const [];
+    try {
+      final raw = storage.readRaw();
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      final parsed = decoded
+          .whereType<Map>()
+          .map((e) => ProductInfo.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      return _filterByGroup(parsed, group);
+    } catch (e) {
+      debugPrint('BasePayService.readPersistedProducts failed: $e');
+      return const [];
+    }
+  }
+
+  static List<ProductInfo> _filterByGroup(
+    List<ProductInfo> items,
+    String? group,
+  ) {
+    if (group == null || group.isEmpty) return List.unmodifiable(items);
+    return List.unmodifiable(items.where((p) => p.group == group));
+  }
+
+  void _saveProductCache(List<ProductInfo> products) {
+    if (products.isEmpty) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _cachedProducts = List.unmodifiable(products);
+    _cachedAtMs = nowMs;
+    final storage = productCacheStorage;
+    if (storage == null) return;
+    try {
+      storage.writeRaw(jsonEncode(products.map((p) => p.toJson()).toList()));
+      storage.writeUpdatedAtMs?.call(nowMs);
+    } catch (e) {
+      debugPrint('BasePayService._saveProductCache failed: $e');
+    }
+  }
 
   /// 初始化支付 SDK 环境与渠道凭证
   Future<void> initialize({
@@ -85,10 +201,39 @@ abstract class BasePayService {
 
   /// 获取商品配置列表 (支持按业务分组 [group] 过滤，不传则返回当前平台全部上架商品)
   ///
+  /// 内置 30 分钟内存缓存与并发去重；传 `forceRefresh: true` 可强制刷新远端与商店价格。
   /// 采用模板方法：
   /// 1. 统一从 `common.products` 白名单拉取基础商品信息（不拉取服务端发权字段）；
   /// 2. 调用 [enrichStoreProducts] 钩子由具体渠道包补齐商店本地化价格。
-  Future<List<ProductInfo>> fetchProducts({String? group}) async {
+  Future<List<ProductInfo>> fetchProducts({
+    String? group,
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && isProductCacheFresh) {
+      return _filterByGroup(_cachedProducts!, group);
+    }
+
+    // 全量拉取（无 group）走并发去重并写双层缓存
+    if (group == null || group.isEmpty) {
+      if (_inflightCatalogFetch != null) {
+        return _inflightCatalogFetch!;
+      }
+      final future = _fetchProductsFromRemote(group: null).then((list) {
+        if (!_isDisposed && list.isNotEmpty) {
+          _saveProductCache(list);
+        }
+        return list;
+      });
+      _inflightCatalogFetch = future.whenComplete(() {
+        _inflightCatalogFetch = null;
+      });
+      return _inflightCatalogFetch!;
+    }
+
+    return _fetchProductsFromRemote(group: group);
+  }
+
+  Future<List<ProductInfo>> _fetchProductsFromRemote({String? group}) async {
     try {
       final platform = currentPlatform;
       var query = supabaseClient

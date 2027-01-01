@@ -26,6 +26,7 @@ class PaywallController extends ChangeNotifier {
   final PaywallBeforePurchaseHook? onBeforePurchase;
   final PaywallEventCallback? onEvent;
   final RetentionConfig? retentionConfig;
+  final RetentionConfig? Function()? retentionConfigBuilder;
 
   PaywallPlan? _selectedPlan;
   bool _isLoadingPlans = false;
@@ -47,6 +48,7 @@ class PaywallController extends ChangeNotifier {
     this.onBeforePurchase,
     this.onEvent,
     this.retentionConfig,
+    this.retentionConfigBuilder,
     String? initialSelectedPlanId,
   }) {
     if (plans is List<PaywallPlan>) {
@@ -115,12 +117,17 @@ class PaywallController extends ChangeNotifier {
   /// 是否应当显示恢复购买按钮（页面级能力：只要提供了 onRestore 即展示，与当前选中 SKU 无关）
   bool get shouldShowRestore => onRestore != null;
 
+  /// 动态解析当前可用的退出挽留配置（优先显式传入的 [retentionConfig]，其次按需调用 [retentionConfigBuilder]）
+  RetentionConfig? get resolvedRetentionConfig =>
+      retentionConfig ?? retentionConfigBuilder?.call();
+
   /// 是否允许在关闭时触发挽留弹窗（每个生命周期最多 1 次，且必须存在可购买方案）
-  bool get canTriggerRetention =>
-      !_retentionShown &&
-      retentionConfig != null &&
-      !isBusy &&
-      (retentionConfig!.offerPlan != null || _selectedPlan != null);
+  bool get canTriggerRetention {
+    if (_retentionShown || isBusy) return false;
+    final config = resolvedRetentionConfig;
+    if (config == null) return false;
+    return config.offerPlan != null || _selectedPlan != null;
+  }
 
   /// 根据指定 [plan] 自动推导 CTA 按钮文案
   String ctaTextForPlan(PaywallPlan? plan) {
@@ -174,29 +181,35 @@ class PaywallController extends ChangeNotifier {
   /// 根据当前选中 SKU 自动推导底部合规免责声明
   String get resolvedLegalDisclaimer => disclaimerForPlan(_selectedPlan);
 
-  /// 极简 1 行计费披露文案（用于粘性底栏 CTA 上方，切换套餐高度零跳动）。
+  /// 极简 1 行计费披露文案（用于粘性底栏 CTA 上方，切换套餐高度零跳动，跟随 [strings] 多语言）。
   String compactBillingNoteForPlan(PaywallPlan? plan) {
     if (plan == null) return '';
+    final price = plan.localizedPrice;
     switch (plan.billingType) {
       case PlanBillingType.autoRenewable:
         if (plan.hasTrial) {
-          return '${plan.trialDays} days free, then ${plan.localizedPrice} · Cancel anytime';
+          return strings.compactTrialNoteTemplate
+              .replaceAll('{days}', '${plan.trialDays}')
+              .replaceAll('{price}', price);
         }
-        return plan.localizedPrice.isNotEmpty
-            ? 'Billed ${plan.localizedPrice} · Cancel anytime'
-            : 'Auto-renews · Cancel anytime';
+        if (price.isNotEmpty) {
+          return strings.compactAutoRenewNoteTemplate
+              .replaceAll('{price}', price);
+        }
+        return strings.autoRenewDisclaimer;
       case PlanBillingType.nonRenewing:
-        return plan.localizedPrice.isNotEmpty
-            ? 'One-time ${plan.localizedPrice} · Does not auto-renew'
-            : 'One-time purchase · Does not auto-renew';
+        return price.isNotEmpty
+            ? strings.compactNonRenewingNoteTemplate
+                .replaceAll('{price}', price)
+            : strings.nonRenewingDisclaimer;
       case PlanBillingType.lifetime:
-        return plan.localizedPrice.isNotEmpty
-            ? 'One-time ${plan.localizedPrice} · Lifetime access'
-            : 'One-time purchase · Lifetime access';
+        return price.isNotEmpty
+            ? strings.compactLifetimeNoteTemplate.replaceAll('{price}', price)
+            : strings.lifetimeDisclaimer;
       case PlanBillingType.consumable:
-        return plan.localizedPrice.isNotEmpty
-            ? 'One-time ${plan.localizedPrice} · No recurring charge'
-            : 'One-time purchase · No recurring charge';
+        return price.isNotEmpty
+            ? strings.compactConsumableNoteTemplate.replaceAll('{price}', price)
+            : strings.consumableDisclaimer;
     }
   }
 

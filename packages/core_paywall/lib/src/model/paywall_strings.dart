@@ -27,6 +27,11 @@ class PaywallStrings {
   final String emptyPlansText;
   final String comparisonFreeLabel;
   final String comparisonProLabel;
+  final String compactTrialNoteTemplate;
+  final String compactAutoRenewNoteTemplate;
+  final String compactNonRenewingNoteTemplate;
+  final String compactLifetimeNoteTemplate;
+  final String compactConsumableNoteTemplate;
 
   const PaywallStrings({
     required this.title,
@@ -57,6 +62,14 @@ class PaywallStrings {
     required this.emptyPlansText,
     this.comparisonFreeLabel = 'Free',
     this.comparisonProLabel = 'Pro',
+    this.compactTrialNoteTemplate =
+        '{days} days free, then {price} · Cancel anytime',
+    this.compactAutoRenewNoteTemplate = 'Billed {price} · Cancel anytime',
+    this.compactNonRenewingNoteTemplate =
+        'One-time {price} · Does not auto-renew',
+    this.compactLifetimeNoteTemplate = 'One-time {price} · Lifetime access',
+    this.compactConsumableNoteTemplate =
+        'One-time {price} · No recurring charge',
   });
 
   factory PaywallStrings.en({
@@ -136,6 +149,11 @@ class PaywallStrings {
       emptyPlansText: '暂无可用商品',
       comparisonFreeLabel: '免费版',
       comparisonProLabel: 'Pro',
+      compactTrialNoteTemplate: '{days} 天免费试用，之后 {price} · 可随时取消',
+      compactAutoRenewNoteTemplate: '按 {price} 计费 · 可随时取消',
+      compactNonRenewingNoteTemplate: '一次性 {price} · 到期不自动续费',
+      compactLifetimeNoteTemplate: '一次性 {price} · 永久有效',
+      compactConsumableNoteTemplate: '一次性 {price} · 无自动续费',
     );
   }
 }

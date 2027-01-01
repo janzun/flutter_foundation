@@ -4,7 +4,7 @@
 零外部包依赖、由 SKU 商业形态驱动的高转化海外付费墙与合规套件。支持 6 套内置模板 + `Paywall.custom(...)` 自由拼装外壳（`PaywallScaffold` + 极简粘性底栏 `PaywallStickyFooter` + 独立积木原语），并内置零依赖双层商品缓存器 `PaywallProductCache<T>`、Apple/Google 合规页脚、退出挽留拦截器与全链路漏斗事件回调。
 
 ## 2. 最新版本 Tag 与支持平台
-- **最新 Tag**：`paywall@1.5.0`
+- **最新 Tag**：`paywall@1.5.1`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（全平台纯 Flutter UI 引擎）
 
 ## 3. 接入方式
@@ -15,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_paywall
-      ref: paywall@1.5.0
+      ref: paywall@1.5.1
 ```
 
 ## 4. 必要配置
@@ -81,6 +81,7 @@ class Paywall {
     PaywallTheme theme = const PaywallTheme(),
     String? initialSelectedPlanId,
     RetentionConfig? retentionConfig,
+    RetentionConfig? Function()? retentionConfigBuilder,
     bool showFloatingRestore = true,
   });
 

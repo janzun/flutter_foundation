@@ -686,5 +686,31 @@ void main() {
       cache.clearMemory();
       expect(cache.getCachedSync(), ['pro_annual', 'pro_monthly']);
     });
+
+    test('compactBillingNote follows PaywallStrings.zh() and retentionConfigBuilder resolves lazily',
+        () {
+      RetentionConfig? dynamicRetention;
+      final ctrl = PaywallController(
+        placement: 'zh_test',
+        template: PaywallTemplate.comparison,
+        plans: [subPlan],
+        strings: PaywallStrings.zh(),
+        retentionConfigBuilder: () => dynamicRetention,
+        onPurchase: (_) async => const PaywallPurchaseResult.success(),
+      );
+
+      expect(ctrl.resolvedCompactBillingNote, contains('天免费试用'));
+      expect(ctrl.canTriggerRetention, isFalse);
+
+      // Products finish loading -> lazy builder now supplies Lifetime retention
+      dynamicRetention = RetentionConfig(
+        title: '等等',
+        subtitle: '终身买断',
+        offerPlan: lifetimePlan,
+      );
+      expect(ctrl.canTriggerRetention, isTrue);
+      expect(ctrl.resolvedRetentionConfig?.offerPlan?.id, lifetimePlan.id);
+      ctrl.dispose();
+    });
   });
 }
