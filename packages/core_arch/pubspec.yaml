@@ -1,6 +1,6 @@
 name: core_arch
 description: "Core architecture package for MVVM/MVI, pure Dart base utilities, networking, responsive UI, and state management."
-version: 1.5.3
+version: 1.6.0
 publish_to: 'none'
 resolution: workspace
 

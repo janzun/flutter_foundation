@@ -4,7 +4,7 @@
 
 ## 🏷️ 最新版本 Tag 与支持平台
 
-- **最新 Tag**：`arch@1.5.3`
+- **最新 Tag**：`arch@1.6.0`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`
   - ⚠️ **局部平台限制**：`FileUtil`、`PathUtil`、`FileDownloader` 依赖 `dart:io`，**仅支持 Native 端，Web 端严禁调用**；`BaseViewModel`、`Result`、`DioClient`、`SpUtil`、`ToastUtil`、`AdaptiveScaffold` 等支持全平台。
 
@@ -16,7 +16,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_arch
-      ref: arch@1.5.3
+      ref: arch@1.6.0
 ```
 
 ## ⚙️ 必要配置 (Configuration)
@@ -245,13 +245,17 @@ class NetworkConnectivity {
 ### 4. UI 辅助与事件驱动
 
 ```dart
-/// 全局 Toast 与精准 Loading (精准 context 销毁，杜绝误关业务页面)
+/// 全局顶层 Overlay Toast（支持 App 级自定义配置）与精准 Loading
 class ToastUtil {
   static final GlobalKey<ScaffoldMessengerState> messengerKey;
   static final GlobalKey<NavigatorState> navigatorKey;
-  static void show(String message, {bool isError = false, Duration duration});
+  static void configure(ToastConfig config);
+  static void show(String message, {ToastType? type, bool isError = false, Duration? duration, ToastPosition? position, IconData? icon, String? actionLabel, VoidCallback? onAction});
+  static void info(String message);
   static void success(String message);
+  static void warning(String message);
   static void error(String message);
+  static void dismiss();
   static void showLoading({String message = '加载中...'});
   static void hideLoading();
 }
