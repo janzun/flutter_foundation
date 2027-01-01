@@ -174,6 +174,36 @@ class PaywallController extends ChangeNotifier {
   /// 根据当前选中 SKU 自动推导底部合规免责声明
   String get resolvedLegalDisclaimer => disclaimerForPlan(_selectedPlan);
 
+  /// 极简 1 行计费披露文案（用于粘性底栏 CTA 上方，切换套餐高度零跳动）。
+  String compactBillingNoteForPlan(PaywallPlan? plan) {
+    if (plan == null) return '';
+    switch (plan.billingType) {
+      case PlanBillingType.autoRenewable:
+        if (plan.hasTrial) {
+          return '${plan.trialDays} days free, then ${plan.localizedPrice} · Cancel anytime';
+        }
+        return plan.localizedPrice.isNotEmpty
+            ? 'Billed ${plan.localizedPrice} · Cancel anytime'
+            : 'Auto-renews · Cancel anytime';
+      case PlanBillingType.nonRenewing:
+        return plan.localizedPrice.isNotEmpty
+            ? 'One-time ${plan.localizedPrice} · Does not auto-renew'
+            : 'One-time purchase · Does not auto-renew';
+      case PlanBillingType.lifetime:
+        return plan.localizedPrice.isNotEmpty
+            ? 'One-time ${plan.localizedPrice} · Lifetime access'
+            : 'One-time purchase · Lifetime access';
+      case PlanBillingType.consumable:
+        return plan.localizedPrice.isNotEmpty
+            ? 'One-time ${plan.localizedPrice} · No recurring charge'
+            : 'One-time purchase · No recurring charge';
+    }
+  }
+
+  /// 当前选中 SKU 的极简 1 行计费披露文案
+  String get resolvedCompactBillingNote =>
+      compactBillingNoteForPlan(_selectedPlan);
+
   void notifyShown() {
     if (_disposed) return;
     _emit(PaywallEventType.paywallShown, planId: _selectedPlan?.id);

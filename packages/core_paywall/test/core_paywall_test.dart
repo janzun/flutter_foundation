@@ -507,5 +507,184 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'Comparison paywall shows plan cards above table, pins compact note + CTA, and keeps card Y stable on switch',
+      (tester) async {
+        const monthlyNoTrial = PaywallPlan(
+          id: 'pro_monthly',
+          billingType: PlanBillingType.autoRenewable,
+          title: 'Monthly Pro',
+          localizedPrice: '\$12.99/mo',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () {
+                    Paywall.start(
+                      context,
+                      placement: 'cmp_layout',
+                      template: PaywallTemplate.comparison,
+                      plans: [subPlan, monthlyNoTrial],
+                      features: const [
+                        PaywallFeature(
+                          text: 'Unlimited Docs',
+                          includedInFree: true,
+                        ),
+                        PaywallFeature(text: 'Custom Logo'),
+                      ],
+                      strings: PaywallStrings.en(
+                        title: 'Upgrade to Pro',
+                        trustNote: 'Cancel anytime',
+                      ),
+                      links: PaywallLinks(
+                        termsUrl: 'https://example.com/terms',
+                        privacyUrl: 'https://example.com/privacy',
+                        onOpenUrl: (_) {},
+                      ),
+                      onPurchase: (_) async =>
+                          const PaywallPurchaseResult.success(),
+                      onRestore: () async =>
+                          const PaywallPurchaseResult.success(),
+                    );
+                  },
+                  child: const Text('OpenCmp'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('OpenCmp'));
+        await tester.pumpAndSettle();
+
+        final annualTopBefore = tester.getTopLeft(find.text('Annual Pro')).dy;
+        final monthlyTopBefore =
+            tester.getTopLeft(find.text('Monthly Pro')).dy;
+        final tableTop = tester.getTopLeft(find.text('Custom Logo')).dy;
+
+        // Plan cards appear ABOVE the comparison table
+        expect(annualTopBefore, lessThan(tableTop));
+        expect(monthlyTopBefore, lessThan(tableTop));
+
+        // Compact 1-line billing note updates without shifting plan cards
+        expect(
+          find.text('3 days free, then \$29.99/yr · Cancel anytime'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Monthly Pro'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Billed \$12.99/mo · Cancel anytime'),
+          findsOneWidget,
+        );
+        expect(tester.getTopLeft(find.text('Annual Pro')).dy, annualTopBefore);
+        expect(
+          tester.getTopLeft(find.text('Monthly Pro')).dy,
+          monthlyTopBefore,
+        );
+      },
+    );
+
+    testWidgets(
+      'Paywall.custom composes bodyBuilder inside PaywallScaffold and completes purchase',
+      (tester) async {
+        PaywallResult? result;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () async {
+                    result = await Paywall.custom(
+                      context,
+                      placement: 'custom_flow',
+                      plans: [subPlan, lifetimePlan],
+                      links: PaywallLinks(
+                        termsUrl: 'https://example.com/terms',
+                        privacyUrl: 'https://example.com/privacy',
+                        onOpenUrl: (_) {},
+                      ),
+                      onPurchase: (_) async =>
+                          const PaywallPurchaseResult.success(),
+                      onRestore: () async =>
+                          const PaywallPurchaseResult.success(),
+                      bodyBuilder: (ctx, ctrl, onRestore) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SizedBox(height: 56),
+                          const Text('Custom Contractor Hero'),
+                          const SizedBox(height: 12),
+                          PaywallPlanList(
+                            controller: ctrl,
+                            theme: const PaywallTheme(),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                  child: const Text('OpenCustom'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('OpenCustom'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Custom Contractor Hero'), findsOneWidget);
+        expect(find.text('Annual Pro'), findsOneWidget);
+        expect(find.text('Start 3-Day Free Trial'), findsOneWidget);
+
+        await tester.tap(find.text('Start 3-Day Free Trial'));
+        await tester.pumpAndSettle();
+
+        expect(result?.isPurchased, isTrue);
+        expect(result?.plan?.id, 'pro_annual');
+      },
+    );
+
+    test('PaywallProductCache deduplicates inflight fetches and hydrates persistent cache',
+        () async {
+      String? persistedRaw;
+      int persistedAtMs = 0;
+      int fetchCount = 0;
+      final completer = Completer<List<String>>();
+
+      final cache = PaywallProductCache<String>(
+        fetcher: () {
+          fetchCount++;
+          return completer.future;
+        },
+        toJson: (s) => {'v': s},
+        fromJson: (m) => m['v'] as String,
+        readRaw: () => persistedRaw,
+        writeRaw: (raw) => persistedRaw = raw,
+        readUpdatedAtMs: () => persistedAtMs,
+        writeUpdatedAtMs: (ms) => persistedAtMs = ms,
+      );
+
+      // Concurrent preloads share one network call
+      final f1 = cache.preload();
+      final f2 = cache.preload();
+      expect(fetchCount, 1);
+      completer.complete(['pro_annual', 'pro_monthly']);
+      expect(await f1, ['pro_annual', 'pro_monthly']);
+      expect(await f2, ['pro_annual', 'pro_monthly']);
+      expect(cache.isFresh, isTrue);
+
+      // Fresh memory hit avoids refetch
+      await cache.preload();
+      expect(fetchCount, 1);
+
+      // Cold restart hydrates synchronously from persisted JSON
+      cache.clearMemory();
+      expect(cache.getCachedSync(), ['pro_annual', 'pro_monthly']);
+    });
   });
 }

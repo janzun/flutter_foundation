@@ -1,10 +1,10 @@
 # core_paywall
 
 ## 1. 介绍
-零外部包依赖、由 SKU 商业形态驱动的高转化海外付费墙与合规套件。支持动态下发 6 套黄金模板（经典多套餐、透明试用时间轴、消耗型积分网格、单品直购弹窗、Free vs. Pro 权益对比表、桌面/Web 横向 3 列模板），内置基于计费类型自动切换的 Apple/Google 合规页脚、退出挽留拦截器、全链路漏斗事件回调以及购买前拦截钩子（支持游客转正引导）。
+零外部包依赖、由 SKU 商业形态驱动的高转化海外付费墙与合规套件。支持 6 套内置模板 + `Paywall.custom(...)` 自由拼装外壳（`PaywallScaffold` + 极简粘性底栏 `PaywallStickyFooter` + 独立积木原语），并内置零依赖双层商品缓存器 `PaywallProductCache<T>`、Apple/Google 合规页脚、退出挽留拦截器与全链路漏斗事件回调。
 
 ## 2. 最新版本 Tag 与支持平台
-- **最新 Tag**：`paywall@1.4.1`
+- **最新 Tag**：`paywall@1.5.0`
 - **支持平台**：`iOS / Android / macOS / Windows / Web`（全平台纯 Flutter UI 引擎）
 
 ## 3. 接入方式
@@ -15,7 +15,7 @@ dependencies:
     git:
       url: git@github.com:janzun/flutter_foundation.git
       path: packages/core_paywall
-      ref: paywall@1.4.1
+      ref: paywall@1.5.0
 ```
 
 ## 4. 必要配置
@@ -57,7 +57,33 @@ final result = await Paywall.start(
 
 ### 5.1 全局门面入口 `Paywall`
 ```dart
+typedef PaywallCustomBodyBuilder = Widget Function(
+  BuildContext context,
+  PaywallController controller,
+  VoidCallback onRestore,
+);
+
 class Paywall {
+  /// 自定义布局入口：中间滚动体由 bodyBuilder 用积木原语自由拼装，底座统一托管关闭、恢复、极简粘性底栏与交易闭环
+  static Future<PaywallResult> custom(
+    BuildContext context, {
+    required String placement,
+    required FutureOr<List<PaywallPlan>> plans,
+    required PaywallLinks links,
+    required PaywallPurchaseHandler onPurchase,
+    required PaywallCustomBodyBuilder bodyBuilder,
+    PaywallRestoreHandler? onRestore,
+    PaywallBeforePurchaseHook? onBeforePurchase,
+    PaywallEventCallback? onEvent,
+    PaywallPresentation presentation = PaywallPresentation.fullScreen,
+    PaywallChannel channel = PaywallChannel.overseas,
+    PaywallStrings? strings,
+    PaywallTheme theme = const PaywallTheme(),
+    String? initialSelectedPlanId,
+    RetentionConfig? retentionConfig,
+    bool showFloatingRestore = true,
+  });
+
   /// 全屏页面模式启动付费墙，返回关闭后的结果 (purchased / restored / dismissed)
   static Future<PaywallResult> start(
     BuildContext context, {
@@ -152,6 +178,8 @@ class PaywallController extends ChangeNotifier {
   bool get canTriggerRetention;
   String get resolvedCtaText;
   String get resolvedLegalDisclaimer;
+  String get resolvedCompactBillingNote;
+  String compactBillingNoteForPlan(PaywallPlan? plan);
 
   void notifyShown();
   void selectPlan(PaywallPlan plan);
@@ -266,8 +294,47 @@ class PaywallTheme {
 }
 ```
 
-### 5.5 独立合规与挽留组件
+### 5.5 独立积木原语、外壳与通用缓存器
 ```dart
+/// 通用付费墙外壳（悬浮关闭 + 可选右上恢复 + 居中滚动区 + 极简粘性底栏）
+class PaywallScaffold extends StatelessWidget { ... }
+
+/// 极简粘性底栏（错误横幅 + 1 行计费披露 + 主 CTA 按钮）
+class PaywallStickyFooter extends StatelessWidget { ... }
+
+/// 悬浮关闭按钮 / 悬浮恢复按钮 / 主 CTA 按钮 / 错误横幅 / 骨架占位
+class PaywallFloatingCloseButton extends StatelessWidget { ... }
+class PaywallFloatingRestoreButton extends StatelessWidget { ... }
+class PaywallCtaButton extends StatelessWidget { ... }
+class PaywallErrorBanner extends StatelessWidget { ... }
+class PaywallPlansSkeleton extends StatelessWidget { ... }
+
+/// 可拼装业务积木：宽幅 Hero、等高套餐卡、套餐列表、安心提示、精简卖点、Free vs. Pro 对比表
+class PaywallHeroBanner extends StatelessWidget { ... }
+class PaywallPackageCard extends StatelessWidget { ... }
+class PaywallPlanList extends StatelessWidget { ... }
+class PaywallTrustNote extends StatelessWidget { ... }
+class PaywallFeatureList extends StatelessWidget { ... }
+class PaywallComparisonTable extends StatelessWidget { ... }
+
+/// 零外部依赖双层商品缓存器（内存 TTL + 可选本地持久化读写钩子 + 并发去重）
+class PaywallProductCache<T> {
+  PaywallProductCache({
+    required Future<List<T>> Function() fetcher,
+    Duration ttl = const Duration(minutes: 30),
+    Map<String, dynamic> Function(T item)? toJson,
+    T Function(Map<String, dynamic> json)? fromJson,
+    String? Function()? readRaw,
+    void Function(String raw)? writeRaw,
+    int Function()? readUpdatedAtMs,
+    void Function(int ms)? writeUpdatedAtMs,
+  });
+  bool get isFresh;
+  List<T> getCachedSync();
+  Future<List<T>> preload({bool force = false});
+  void clearMemory();
+}
+
 /// 可单独嵌入自绘付费墙的合规页脚
 class PaywallLegalFooter extends StatelessWidget { ... }
 

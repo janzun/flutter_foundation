@@ -15,10 +15,63 @@ import 'templates/horizontal_paywall_view.dart';
 import 'templates/single_purchase_sheet_view.dart';
 import 'templates/timeline_paywall_view.dart';
 import 'widgets/paywall_retention_dialog.dart';
+import 'widgets/paywall_scaffold.dart';
+
+/// 自定义付费墙滚动区构建器（搭配 [Paywall.custom] 使用）：
+/// 由业务方使用 [PaywallHeroBanner] / [PaywallPlanList] / [PaywallComparisonTable] /
+/// [PaywallLegalFooter] 等积木自由拼装滚动内容，底座统一托管关闭、恢复、粘性 CTA 与交易闭环。
+typedef PaywallCustomBodyBuilder = Widget Function(
+  BuildContext context,
+  PaywallController controller,
+  VoidCallback onRestore,
+);
 
 /// 付费墙对外唯一门面入口。
 class Paywall {
   Paywall._();
+
+  /// 自定义布局入口（对标 RevenueCat FooterView）：
+  /// 中间滚动体由 [bodyBuilder] 使用积木原语自由拼装，底座自动托管全屏/弹窗呈现、
+  /// 悬浮关闭、右上轻字 Restore、极简粘性 CTA 底栏、退出挽留弹窗与交易状态机。
+  static Future<PaywallResult> custom(
+    BuildContext context, {
+    required String placement,
+    required FutureOr<List<PaywallPlan>> plans,
+    required PaywallLinks links,
+    required PaywallPurchaseHandler onPurchase,
+    required PaywallCustomBodyBuilder bodyBuilder,
+    PaywallRestoreHandler? onRestore,
+    PaywallBeforePurchaseHook? onBeforePurchase,
+    PaywallEventCallback? onEvent,
+    PaywallPresentation presentation = PaywallPresentation.fullScreen,
+    PaywallChannel channel = PaywallChannel.overseas,
+    PaywallStrings? strings,
+    PaywallTheme theme = const PaywallTheme(),
+    String? initialSelectedPlanId,
+    RetentionConfig? retentionConfig,
+    bool showFloatingRestore = true,
+  }) {
+    return _launch(
+      context,
+      placement: placement,
+      plans: plans,
+      links: links,
+      onPurchase: onPurchase,
+      onRestore: onRestore,
+      onBeforePurchase: onBeforePurchase,
+      onEvent: onEvent,
+      template: PaywallTemplate.comparison,
+      presentation: presentation,
+      channel: channel,
+      strings: strings,
+      theme: theme,
+      features: const [],
+      initialSelectedPlanId: initialSelectedPlanId,
+      retentionConfig: retentionConfig,
+      customBodyBuilder: bodyBuilder,
+      showFloatingRestore: showFloatingRestore,
+    );
+  }
 
   /// 全屏页面模式启动付费墙，返回最终结果（`purchased` / `restored` / `dismissed`）。
   static Future<PaywallResult> start(
@@ -172,6 +225,8 @@ class Paywall {
     RetentionConfig? retentionConfig,
     WidgetBuilder? heroBuilder,
     WidgetBuilder? contentBuilder,
+    PaywallCustomBodyBuilder? customBodyBuilder,
+    bool showFloatingRestore = true,
   }) async {
     assert(
       channel == PaywallChannel.overseas,
@@ -232,6 +287,8 @@ class Paywall {
                     currentBalanceText: currentBalanceText,
                     heroBuilder: heroBuilder,
                     contentBuilder: contentBuilder,
+                    customBodyBuilder: customBodyBuilder,
+                    showFloatingRestore: showFloatingRestore,
                     isFullScreen: false,
                     onMounted: markHostMounted,
                   ),
@@ -258,6 +315,8 @@ class Paywall {
             currentBalanceText: currentBalanceText,
             heroBuilder: heroBuilder,
             contentBuilder: contentBuilder,
+            customBodyBuilder: customBodyBuilder,
+            showFloatingRestore: showFloatingRestore,
             isFullScreen: false,
             onMounted: markHostMounted,
           ),
@@ -275,6 +334,8 @@ class Paywall {
                 currentBalanceText: currentBalanceText,
                 heroBuilder: heroBuilder,
                 contentBuilder: contentBuilder,
+                customBodyBuilder: customBodyBuilder,
+                showFloatingRestore: showFloatingRestore,
                 isFullScreen: true,
                 onMounted: markHostMounted,
               ),
@@ -305,6 +366,8 @@ class _PaywallHost extends StatefulWidget {
   final String? currentBalanceText;
   final WidgetBuilder? heroBuilder;
   final WidgetBuilder? contentBuilder;
+  final PaywallCustomBodyBuilder? customBodyBuilder;
+  final bool showFloatingRestore;
   final bool isFullScreen;
   final VoidCallback onMounted;
 
@@ -316,6 +379,8 @@ class _PaywallHost extends StatefulWidget {
     this.currentBalanceText,
     this.heroBuilder,
     this.contentBuilder,
+    this.customBodyBuilder,
+    this.showFloatingRestore = true,
     required this.isFullScreen,
     required this.onMounted,
   });
@@ -417,6 +482,21 @@ class _PaywallHostState extends State<_PaywallHost> {
       child: ListenableBuilder(
         listenable: widget.controller,
         builder: (context, _) {
+          if (widget.customBodyBuilder != null) {
+            return PaywallScaffold(
+              controller: widget.controller,
+              theme: widget.theme,
+              onClose: _handleClose,
+              onPurchase: _handlePurchase,
+              onRestore: _handleRestore,
+              showFloatingRestore: widget.showFloatingRestore,
+              body: widget.customBodyBuilder!(
+                context,
+                widget.controller,
+                _handleRestore,
+              ),
+            );
+          }
           switch (widget.controller.template) {
             case PaywallTemplate.classic:
               return ClassicPaywallView(
